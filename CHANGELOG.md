@@ -324,6 +324,14 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
 
 ### Changed
 
+- **`rules/_base.md` is a review baseline: five axes, six structural checks, the 12 smells.**
+  It reads a change along the `code-review-and-quality` skill's five axes in priority order —
+  correctness, security, performance, architecture, readability — and adds six structural
+  checks a maintainability finding can cite by heading: Bolted-on Conditional, Near-duplicate
+  Helper, Leaking Feature Logic, Relocated Complexity, Silent Fallback and Oversized Growth,
+  capped at medium as the smells are. The axes are deliberately not headings, or
+  "Readability" alone would count as a citation. Growth a change contributes is Oversized
+  Growth; the size of a change and the quality of its PR description are not findings.
 - **The requirement axis is told how to quote.** A quote stitched from a removed line and its
   replacement — the natural way to show a rename — is on neither side of the diff, so it
   never anchored, and a satisfied verdict resting on one was demoted to not-verifiable. The

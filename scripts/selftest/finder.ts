@@ -361,6 +361,15 @@ section("finder citations: a cite must name a smell or a loaded rule heading");
   eq("...but stays on the finding for the artifacts", unknown?.cites, "SOLID");
   eq("with only the smells known, a rule heading is not enough", mk("Self-invocation", new Set(BASE_SMELLS.map(normalizeCite)))?.severity, "low");
   eq("the default known set is the smells", mk("Middle Man")?.severity, "medium");
+
+  // _base.md's structural checks are citable because they are headings; the five axes are
+  // deliberately not, or "Readability" alone would buy a maintainability finding medium.
+  const structural = ["Bolted-on Conditional", "Near-duplicate Helper", "Leaking Feature Logic", "Relocated Complexity", "Silent Fallback", "Oversized Growth"];
+  const baseHeads = ruleHeadings(base.body);
+  eq("_base.md's six structural checks are headings", structural.filter((h) => !baseHeads.includes(h)), []);
+  check("...so a finding can cite each one wherever _base.md loads", structural.every((h) => citeIsKnown(h, known)));
+  check("an axis named alone is no citation", ["Correctness", "Security", "Performance", "Architecture", "Readability"].every((a) => !citeIsKnown(a, known)));
+  eq("a cited structural check is capped at medium, as a smell is", mk("Silent Fallback", known)?.severity, "medium");
 }
 
 section("seeded PRNG (libs/prng.ts)");

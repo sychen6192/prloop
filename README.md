@@ -647,10 +647,16 @@ applyTo: "**/*.java"
 # Java review rules
 ```
 
-`_base.md` (all languages) carries the 12 code smells from *Refactoring* ch.3 under two
-binding constraints: the repo's own conventions override the baseline, and every smell is a
-judgment call capped at `medium` severity. That cap is the built-in guard against
-over-reporting.
+`_base.md` (all languages) is the review baseline. It reads a change along five axes in
+priority order — correctness, security, performance, architecture, readability, adapted from
+the `code-review-and-quality` skill — and adds six structural checks for what a change does to
+the design around it (Bolted-on Conditional, Near-duplicate Helper, Leaking Feature Logic,
+Relocated Complexity, Silent Fallback, Oversized Growth, each a heading a finding cites) on top
+of the 12 code smells from *Refactoring* ch.3. Two binding constraints cover the checks and the
+smells alike: the repo's own conventions override the baseline, and every one is a judgment
+call capped at `medium` severity. That cap is the built-in guard against over-reporting. Nor
+does it comment on the size of a change or the quality of its PR description — those are left
+to the humans.
 
 The reviewed repository's own convention documents are fetched automatically at the
 iteration's target commit and injected ahead of the rules — that is what makes "conventions
