@@ -188,7 +188,7 @@ git clone <repo> prloop && cd prloop
 npm ci
 cp .env.example .env
 npm run check                                  # typecheck + offline selftest (count printed by the run)
-npx tsx scripts/doctor.ts '<PR URL>' --smoke   # preflight + one live model call
+npx tsx scripts/doctor.ts '<PR URL>' --smoke   # preflight + one live call per model: finders, skeptic, requirement, triage
 ```
 
 Minimum `.env`:

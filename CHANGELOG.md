@@ -324,6 +324,17 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
 
 ### Changed
 
+- **`doctor --smoke` calls every model a review uses, not just the finders.** A skeptic the
+  endpoint refused showed up only as a review that verified nothing — a skeptic failure fails
+  open — and a requirement or triage model as a failed stage halfway through a run. The smoke
+  test now calls each distinct model once, in parallel: the finders, the skeptics, the
+  requirement model unless `PRR_SKIP_REQUIREMENT=1`, and the triage model when static analysis
+  is on with `PRR_WORKDIR` or `PRR_WORKTREE_REPO`; each line names every role its model plays.
+  It first says how the schema reaches the model — `response_format` json_schema, or the
+  prompt alone under `PRR_LLM_STRUCTURED=0` or opencode — and words the fix for a failure to
+  match. "Invalid model name", `model_not_found` and "does not exist" say the endpoint refused
+  that model to this key: a gateway can list a model in `/v1/models` and still refuse it. The
+  smoke prompt asks for category `correctness`; `logic` was never in the schema's enum.
 - **Azure DevOps sits behind one interface, `ReviewHost` (`libs/host.ts`).** The orchestrator,
   the requirement axis and three `publish/` modules used to import `ado/` directly, and the
   seams that grew around that one at a time — an intake, a conventions reader, a work-item
