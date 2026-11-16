@@ -4,6 +4,7 @@
 // parser and the ways a stream can end. Kept separate from selftest.ts — that file is the
 // anchoring regression net — so each net can grow without inflating the other.
 // Wired into `npm run check` alongside it.
+import "./selftest/hermetic"; // first: config.ts reads .env as it loads (see the module)
 import {
   OpenAICompatRunner,
   SseAccumulator,

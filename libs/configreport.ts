@@ -10,11 +10,14 @@
 // Rendering lives here rather than in config.ts because it needs libs/redact.ts, and
 // redact.ts reads the configured credentials out of config.ts — importing it the other way
 // would be a cycle that fails at module-init time.
+import * as path from "node:path";
 import {
   DOTENV_PATH,
   KNOWN_KEYS,
   configReport,
   defaultOf,
+  duplicateKeys,
+  envFileSetInFile,
   isSecret,
   shadowedKeys,
   unknownKeys,
@@ -46,9 +49,9 @@ export interface ConfigWarning {
 }
 
 /**
- * Everything wrong with the configuration that is worth saying before a run starts. Both
- * kinds are warnings, never fatal: prloop still runs with the shell's value, and a stray
- * variable harms nothing — the cost of both is silence, not failure.
+ * Everything wrong with the configuration that is worth saying before a run starts. Every
+ * kind is a warning, never fatal: prloop still runs with the shell's value or the first
+ * line's, and a stray variable harms nothing — the cost of each is silence, not failure.
  */
 export function configWarnings(): ConfigWarning[] {
   const out: ConfigWarning[] = [];
@@ -68,6 +71,25 @@ export function configWarnings(): ConfigWarning[] {
       fix: "prloop reads nothing under that name; `prloop --config` lists every setting it does read",
     });
   }
+  // The first line wins (parseDotEnv), and a shell sourcing the same file keeps the last: a
+  // line appended at the bottom to override one higher up looks applied and is not.
+  const file = DOTENV_PATH === undefined ? ".env" : path.basename(DOTENV_PATH);
+  for (const d of duplicateKeys()) {
+    const later = d.ignored.map((v) => `"${displayValue(d.name, v)}"`).join(", ");
+    out.push({
+      message:
+        `${d.name} is set ${d.ignored.length + 1} times in ${file}: prloop reads the first line's ` +
+        `"${displayValue(d.name, d.value)}", and the later ${later} ${d.ignored.length === 1 ? "is" : "are"} ignored`,
+      fix: `keep one ${d.name} line in ${file}, with the value you mean — prloop reads the first`,
+    });
+  }
+  const inFile = envFileSetInFile();
+  if (inFile !== undefined) {
+    out.push({
+      message: `PRR_ENV_FILE=${truncateValue(inFile)} in ${file} is ignored (the file to read is chosen before any file is read)`,
+      fix: "export PRR_ENV_FILE in the shell or the pipeline instead, and delete the line",
+    });
+  }
   return out;
 }
 
@@ -84,7 +106,7 @@ export function renderConfigTable(): string {
   const values = new Map(configReport().map((e) => [e.name, e]));
   const lines = [
     `prloop settings — the value each knob has right now, and where it came from.`,
-    `.env: ${DOTENV_PATH}`,
+    `.env: ${DOTENV_PATH ?? "none read (PRR_ENV_FILE=none)"}`,
   ];
   let section = "";
   for (const k of KNOWN_KEYS) {
@@ -118,7 +140,8 @@ export function renderConfigTable(): string {
  * with; every other artifact records what the models did with it.
  */
 export function configSnapshot(): {
-  dotenv: string;
+  /** The file settings were loaded from; null when PRR_ENV_FILE=none read none. */
+  dotenv: string | null;
   entries: ConfigEntry[];
   shadowed: ConfigEntry[];
   unknown: string[];
@@ -134,7 +157,7 @@ export function configSnapshot(): {
       : {}),
   });
   return {
-    dotenv: DOTENV_PATH,
+    dotenv: DOTENV_PATH ?? null,
     entries: configReport().map(clean),
     shadowed: shadowedKeys().map(clean),
     unknown: unknownKeys(),

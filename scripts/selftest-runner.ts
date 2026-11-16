@@ -12,6 +12,7 @@
 // reads PRR_LLM_BASE_URL out of config at IMPORT time, and the fake endpoint's port only
 // exists at run time. So the server starts first and the modules are imported after — which
 // only works if nothing has imported config already.
+import "./selftest/hermetic"; // first: config.ts reads .env as it loads (see the module)
 import { fakeOpenAI, completion, httpError, sse, sseDelta, sseUsage, SSE_DONE } from "./fakes/openai";
 // Type-only: erased at compile time, so it does not import config before the env is set.
 import type { CallRecord } from "../libs/artifacts";

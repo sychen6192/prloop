@@ -206,7 +206,8 @@ PRR_SKEPTIC_MODELS=model-c                 # different family again
 ⚠️ **`.env` never overrides a variable already exported in your shell.** That is deliberate
 (CI injects real values), but it means `HTTPS_PROXY` in `.env` silently does nothing if your
 shell has it. Use the `PRR_`-prefixed names, which always win. Every run now warns about a
-`.env` line a shell export is discarding, and about a `PRR_` name prloop does not read;
+`.env` line a shell export is discarding, about a `PRR_` name prloop does not read, and about
+a key `.env` sets twice (the first line wins — the opposite of a shell sourcing the file);
 `prloop --config` prints every setting with its value and where that value came from.
 
 ## Run
@@ -588,6 +589,7 @@ answer to "why did editing `.env` change nothing".
 | `PRR_QUIET` | — | `1` = drop the verbose log lines |
 | `PRR_RUNS_DIR` | `runs/` | artifacts root |
 | `PRR_SHOW_CONFIG` | — | `1` = print the settings table and exit, same as `--config` (for pipelines) |
+| `PRR_ENV_FILE` | the tool's `.env` | the settings file to read instead (relative to the working directory); `none` = read no file — what every selftest sets, so a local `.env` cannot change the defaults they pin. Shell or pipeline only: a `PRR_ENV_FILE` line inside a `.env` is ignored, with a warning |
 
 **Thinking models** outgrow the default 8192-token budget: a measured finder call on a
 self-hosted `qwen3.6:27b` used 7.8k completion tokens with ~24k characters of reasoning

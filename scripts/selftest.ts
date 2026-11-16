@@ -8,6 +8,7 @@
 //
 // One file of 6,000 lines and 1,450 assertions had no way to run a subset: checking an
 // anchoring change meant waiting on the opencode and worktree sections too.
+import "./selftest/hermetic"; // first: config.ts reads .env as it loads (see the module)
 import { report } from "./selftest/harness";
 
 // In order, and one at a time: a module's top-level awaits finish before the next starts,

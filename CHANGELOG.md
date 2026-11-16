@@ -11,6 +11,23 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
 
 ### Added
 
+- **`PRR_ENV_FILE` chooses the settings file, and `none` reads none.** A developer's own `.env`
+  (`PRR_LLM_MAX_TOKENS`, `PRR_LLM_STRUCTURED=0`, `PRR_FINDER_MAX_CHUNKS`) failed offline
+  selftests that pass on a CI box with no `.env`: the tests pin prloop's defaults, and the
+  file had moved them. Every selftest entry point now imports `scripts/selftest/hermetic.ts`
+  first, which sets `PRR_ENV_FILE=none` before anything reaches `config.ts` — it reads the
+  file as it initialises, and ESM evaluates imports in the order they are written — and a
+  selftest checks the import stays first. Any other value is a path, read in place of the
+  tool's own `.env`, by `bin/prloop`'s CA lookup too, so the two never read different files.
+  A path that cannot be read is fatal rather than a run on defaults, and a `PRR_ENV_FILE` line
+  inside a `.env` is ignored with a warning: the file was already chosen, and applying it
+  would hand a batch's child runs a different one. `--config`, `config.json` and `probe` say
+  which file was read, or that none was.
+- **A key `.env` sets twice is a warning.** The loader keeps the first line, as `bin/prloop`
+  does, while a shell sourcing the same file keeps the last — so a line appended at the
+  bottom to override one higher up looked applied and was not. Every run, `doctor` and
+  `--config` now name the key, the value read and the values ignored (a secret's redacted),
+  with the fix: keep one line.
 - **Suggested fixes are checked before they are posted, and shown as diffs.** An inline
   code suggestion is the strongest predictor that a comment is acted on (arXiv 2607.21997),
   and a fix that does not compile is worse than none. With `PRR_WORKTREE_REPO` set, the first

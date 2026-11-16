@@ -12,6 +12,7 @@
 //
 // Kept separate from selftest.ts (the anchoring net) and selftest-stream.ts (the transport
 // net) so each can grow without inflating the others. Wired into `npm run check` after both.
+import "./selftest/hermetic"; // first: config.ts reads .env as it loads (see the module)
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as path from "node:path";

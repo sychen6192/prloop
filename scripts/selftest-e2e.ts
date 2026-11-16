@@ -14,6 +14,7 @@
 //
 // Its own file, and the servers start before the imports: config reads every PRR_* setting
 // once at import time, and the fakes' ports only exist at run time.
+import "./selftest/hermetic"; // first: config.ts reads .env as it loads (see the module)
 import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

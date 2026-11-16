@@ -14,6 +14,7 @@
 //
 // Its own file, and the server starts before the imports: config reads PRR_ADO_BASE_URL and
 // PRR_ADO_PAT once at import time, and the fake's port only exists at run time.
+import "./selftest/hermetic"; // first: config.ts reads .env as it loads (see the module)
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";

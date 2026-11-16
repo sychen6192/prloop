@@ -12,6 +12,7 @@
 //
 // Shares the fake ADO with selftest-publish.ts and keeps its own file: that one is about
 // what prloop WRITES, this one about what it believes when it READS.
+import "./selftest/hermetic"; // first: config.ts reads .env as it loads (see the module)
 import { fakeAdo, type FakeAdoState } from "./fakes/ado";
 import { capture, check, eq, report, section } from "./selftest/harness";
 

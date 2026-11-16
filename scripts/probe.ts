@@ -30,7 +30,8 @@ function line(label: string, value: string) {
  * that can tell a shell export from a value it set itself); this just prints it.
  */
 function reportProvenance(keys: string[]) {
-  if (!fs.existsSync(DOTENV_PATH)) console.log(`  (${DOTENV_PATH} not found)`);
+  if (DOTENV_PATH === undefined) console.log("  (no .env read: PRR_ENV_FILE=none)");
+  else if (!fs.existsSync(DOTENV_PATH)) console.log(`  (${DOTENV_PATH} not found)`);
   for (const k of keys) line(k, describeEntry(entryFor(k)));
 }
 

@@ -11,8 +11,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // prloop's own dir (independent of cwd).
 export const PRLOOP_ROOT = __dirname;
 
-export const DOTENV_PATH = path.join(PRLOOP_ROOT, ".env");
-
 // --- Known-key registry ---------------------------------------------------------------
 // Every PRR_* knob prloop reads, in ONE list, so that four questions have one answer:
 // which settings exist (`prloop --config`), is this name real (the typo warning at
@@ -131,9 +129,12 @@ export interface ConfigEntry {
  * named "b # note" that every model call then 404s on. A `#` with no space before it is
  * part of the value (passwords contain them), and inside quotes everything is literal.
  * The FIRST occurrence of a key wins, which is also what bin/prloop's `head -1` does — the
- * two must not disagree about which line configured the CA bundle.
+ * two must not disagree about which line configured the CA bundle. A shell that sources the
+ * same file keeps the LAST, so a line appended at the bottom to override one higher up does
+ * nothing here. `duplicates`, when given, collects every later value the first one beat,
+ * so that can be said instead of discovered.
  */
-export function parseDotEnv(text: string): Map<string, string> {
+export function parseDotEnv(text: string, duplicates?: Map<string, string[]>): Map<string, string> {
   const out = new Map<string, string>();
   for (const line of text.split("\n")) {
     let s = line.trim();
@@ -147,6 +148,7 @@ export function parseDotEnv(text: string): Map<string, string> {
     if (quoted) v = quoted[2] ?? "";
     else v = v.replace(/\s+#.*$/, "").trim();
     if (!out.has(k)) out.set(k, v);
+    else duplicates?.set(k, [...(duplicates.get(k) ?? []), v]);
   }
   return out;
 }
@@ -171,13 +173,53 @@ export function findShadowed(
   return out;
 }
 
+// Which file is read is settled before any file is, so it comes from the environment alone.
+// Unset, it is the tool's own .env. `none` reads no file at all, which is what every selftest
+// entry point sets (scripts/selftest/hermetic.ts): a developer's .env — PRR_LLM_MAX_TOKENS,
+// PRR_LLM_STRUCTURED=0, PRR_FINDER_MAX_CHUNKS — failed a batch of offline assertions that pass
+// on a CI box with no .env at all. Anything else is a path, resolved against the working
+// directory like any other path given on a command line.
+declare("PRR_ENV_FILE", "string", {
+  section: S_DIAG, description: "env file to read (default: the tool's .env); none = no file",
+});
+const ENV_FILE = process.env.PRR_ENV_FILE ?? "";
+/** The file settings are loaded from; undefined under PRR_ENV_FILE=none. */
+export const DOTENV_PATH: string | undefined =
+  ENV_FILE === "none" ? undefined : ENV_FILE ? path.resolve(ENV_FILE) : path.join(PRLOOP_ROOT, ".env");
+
 const FILE_VALUES = new Map<string, string>();
 const SHELL_VALUES = new Map<string, string>();
+// Later lines of a key the file sets more than once — each lost to the first (parseDotEnv).
+const FILE_DUPLICATES = new Map<string, string[]>();
+// PRR_ENV_FILE written inside the very file it would have chosen. It cannot take effect, and
+// applying it anyway would hand every child process — a batch's per-PR runs inherit this
+// environment — a different file from the one this process read.
+let envFileInFile: string | undefined;
+
+function readDotEnv(file: string): string | undefined {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code ?? "";
+    // The tool's own .env is optional. A file somebody named is not: running on defaults
+    // instead would fail later, somewhere that says nothing about the name being wrong.
+    if (!ENV_FILE && code === "ENOENT") return undefined;
+    console.error(
+      `FATAL: ${ENV_FILE ? `PRR_ENV_FILE=${ENV_FILE}` : ".env"} cannot be read (${code || String(e)}): ${file}. ` +
+        "Point PRR_ENV_FILE at a readable .env file, or set it to none to read no file",
+    );
+    process.exit(1);
+  }
+}
 
 (function loadDotEnv() {
-  if (fs.existsSync(DOTENV_PATH)) {
-    for (const [k, v] of parseDotEnv(fs.readFileSync(DOTENV_PATH, "utf8"))) FILE_VALUES.set(k, v);
+  const text = DOTENV_PATH === undefined ? undefined : readDotEnv(DOTENV_PATH);
+  if (text !== undefined) {
+    for (const [k, v] of parseDotEnv(text, FILE_DUPLICATES)) FILE_VALUES.set(k, v);
   }
+  envFileInFile = FILE_VALUES.get("PRR_ENV_FILE");
+  FILE_VALUES.delete("PRR_ENV_FILE");
+  FILE_DUPLICATES.delete("PRR_ENV_FILE");
   // The snapshot must be taken BEFORE the file is applied: afterwards nothing distinguishes
   // a value the shell exported from one this loader just set, and that distinction is the
   // whole question a provenance report answers.
@@ -214,6 +256,16 @@ export function configReport(): ConfigEntry[] {
 /** Keys .env tried to set that an exported shell variable shadowed. */
 export function shadowedKeys(): ConfigEntry[] {
   return findShadowed(FILE_VALUES, SHELL_VALUES);
+}
+
+/** Keys the loaded file sets more than once: the value in force (the first line's) and each later one it beat. */
+export function duplicateKeys(): Array<{ name: string; value: string; ignored: string[] }> {
+  return [...FILE_DUPLICATES].map(([name, ignored]) => ({ name, value: FILE_VALUES.get(name) ?? "", ignored }));
+}
+
+/** What the loaded file says PRR_ENV_FILE is. Never applied: the file was chosen before it was read. */
+export function envFileSetInFile(): string | undefined {
+  return envFileInFile;
 }
 
 /**
