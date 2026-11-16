@@ -664,13 +664,22 @@ export async function runStaticGate(
   // A third case again: nothing about the commit is wrong, so this must never feed the
   // stale-checkout verdict below.
   const unreadableOnDisk: string[] = [];
+  // Changed files the profiles cover that the head has, and which of those the workdir lacks.
+  // A deleted file is in neither: the head does not have it either, so its absence says
+  // nothing about the checkout. Sets, because a file two profiles cover is one file.
+  const expected = new Set<string>();
+  const absent = new Set<string>();
 
   for (const profile of profiles) {
     const targets = filesForProfile(profile, changedPaths).filter((p) => {
       const abs = path.join(workdir, p);
-      if (!fs.existsSync(abs)) return false;
-      analysable++;
       const fd = index.exact(p);
+      if (fd?.changeType !== "delete") expected.add(p);
+      if (!fs.existsSync(abs)) {
+        if (fd?.changeType !== "delete") absent.add(p);
+        return false;
+      }
+      analysable++;
       // No FileDiff means the profile matched something outside the change set; nothing to
       // filter it against later anyway, so leave the existing behaviour alone.
       if (!fd) return true;
@@ -760,6 +769,32 @@ export async function runStaticGate(
       unresolved += r.unresolved;
       analysed[r.spec.name] = [...new Set([...(analysed[r.spec.name] ?? []), ...r.files.map(normalizePath)])];
     }
+  }
+
+  // Not one changed file is there: the workdir is a checkout of something else — another
+  // repository, or a directory above or below this one's root. Each file used to be skipped
+  // on its own, silently, and the run logged "ran 0 tools": the same line a clean run logs.
+  // A change that only ADDS files is the one case where the right repository at an older
+  // commit looks the same, so that message names both.
+  if (expected.size > 0 && absent.size === expected.size) {
+    const one = absent.size === 1;
+    const added = [...absent].every((p) => index.exact(p)?.changeType === "add");
+    const named = [...absent].slice(0, 3).join(", ") + (absent.size > 3 ? ", ..." : "");
+    return {
+      ...EMPTY,
+      skippedReason:
+        `${workdir} does not contain the code under review: ` +
+        (one
+          ? `the changed file the language profiles cover is not there (${named}). `
+          : `none of the ${absent.size} changed files the language profiles cover exist there (${named}). `) +
+        (added
+          ? `${one ? "It is" : "Every one of them is"} new in this change, so this is another repository or this ` +
+            `one at a commit from before ${one ? "it" : "them"} — ` +
+            `${sourceCommit ? `run \`git checkout ${sourceCommit}\` there` : "check it out at the iteration's source commit"}, `
+          : `It is not a checkout of this repository's root — `) +
+        `point PRR_WORKTREE_REPO at a clone of this repository and let prloop cut its own worktree, ` +
+        `or clear PRR_WORKTREE_REPO and PRR_WORKDIR to disable static analysis`,
+    };
   }
 
   // Every CHECKABLE file differing means the checkout is simply not this PR — a stale branch

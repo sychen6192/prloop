@@ -432,6 +432,15 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
 
 ### Fixed
 
+- **A static-analysis workdir that holds none of the changed files is named as the wrong
+  checkout.** Every changed file missing from `PRR_WORKDIR` — a clone of another repository,
+  or a directory other than its root — was skipped one at a time without a word, and the run
+  logged "ran 0 tools", the line a clean run logs. When no changed file the language profiles
+  cover is there, the gate now skips with "`<workdir>` does not contain the code under
+  review", names up to three of the files, and points `PRR_WORKTREE_REPO` at a clone of this
+  repository. A deleted file is not counted (the head does not have it either), and a change
+  that only adds files also gets the stale-commit fix, since the right repository at an older
+  commit looks the same.
 - **A model that refuses the temperature no longer loses its calls.** Reasoning models behind
   Azure OpenAI answer prloop's default `0.2` with 400 "Unsupported value: 'temperature' does
   not support 0.2 with this model", and a 4xx is never retried, so every call to such a model
