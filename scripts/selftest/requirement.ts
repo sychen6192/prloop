@@ -191,6 +191,25 @@ section("requirement axis: a satisfied verdict must anchor its evidence");
   eq("a quote in a file outside the change demotes", cs[3]!.verdict, "not-verifiable");
   eq("other verdicts are not touched", cs[4]!.verdict, "missing");
   eq("...nor their notes", cs[4]!.note, "no audit call");
+
+  // The prompt's quoting rule, held to what anchoring does with a rewritten line. Each side
+  // is searched on its own, so a quote stitched from a removed line and its replacement — with
+  // or without the diff's markers — is in neither and demotes. The removed line alone does
+  // locate (anchoring retries the other side), which is what a criterion met by deleting code
+  // needs, and why the prompt allows it for that case only.
+  const rewritten = mkFile("/src/audit.ts", ["export function write(e) {", "  auditLog.append(e);", "}"], [2]);
+  rewritten.leftLines = ["export function write(e) {", "  legacyWriter.push(e);", "}"];
+  const quoted = [
+    mk({ quote: "  auditLog.append(e);", file: "/src/audit.ts" }),
+    mk({ quote: "  legacyWriter.push(e);\n  auditLog.append(e);", file: "/src/audit.ts" }),
+    mk({ quote: "-  legacyWriter.push(e);\n+  auditLog.append(e);", file: "/src/audit.ts" }),
+    mk({ quote: "  legacyWriter.push(e);", file: "/src/audit.ts" }),
+  ];
+  eq("of four quotes for a rewritten line, the two stitched ones demote", verifySatisfiedEvidence(quoted, new FileIndex([rewritten])), 2);
+  eq("...its new version alone is evidence", quoted[0]!.verdict, "satisfied");
+  eq("...the removed and added lines stitched together are not", quoted[1]!.verdict, "not-verifiable");
+  eq("...nor the pair copied with the diff's markers", quoted[2]!.verdict, "not-verifiable");
+  eq("...and the removed line alone still locates, for a criterion met by deleting code", quoted[3]!.verdict, "satisfied");
 }
 
 section("requirement axis: \"missing\" is only a finding about a diff read in full");
@@ -282,6 +301,14 @@ section("requirement prompt: inherited criteria and the Bug question");
   });
   check("the verdict table offers the scope verdict", REQUIREMENT_SYSTEM.includes("| not-this-pr |"));
   check("...and says when to prefer it over missing", REQUIREMENT_SYSTEM.includes("missing vs not-this-pr"));
+  check(
+    "quotes come from one side of the diff, the new code unless the point is a removal",
+    REQUIREMENT_SYSTEM.includes("verbatim from ONE side of the diff") &&
+      REQUIREMENT_SYSTEM.includes("That side is the new code") &&
+      REQUIREMENT_SYSTEM.includes("Never stitch a removed line and\nan added line into one quote"),
+  );
+  check("...a rename quotes only its new line", REQUIREMENT_SYSTEM.includes("renamed or rewritten, quote only its new\nversion"));
+  check("...and a quote not found in the diff is no evidence", REQUIREMENT_SYSTEM.includes("cannot be found in the diff is no evidence"));
 
   // inheritedFrom was computed by ado/workitems.ts and consumed nowhere: the model saw a
   // whole PBI's criteria with no hint that this PR is one task under it.

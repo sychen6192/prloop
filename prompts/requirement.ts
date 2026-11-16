@@ -40,6 +40,14 @@ A satisfied verdict must include "quote" (source copied verbatim from the diff) 
 For partial / misunderstood, include quote and file too whenever you can point at the code
 responsible. A missing verdict needs no quote (there is no corresponding code).
 
+**How to quote.** Copy each quote verbatim from ONE side of the diff, without the diff's
+leading \`+\`, \`-\` or space. That side is the new code, as the file reads after the change —
+unless your point is code this change removed (a criterion met by deleting something, or a
+deletion that broke one): then quote the removed lines alone. Never stitch a removed line and
+an added line into one quote; when a line was renamed or rewritten, quote only its new
+version. A quote that cannot be found in the diff is no evidence: a satisfied verdict resting
+on one is demoted to not-verifiable.
+
 ## extras (scope creep)
 
 Also list changes in the diff that **no criterion asked for**. This does not make them

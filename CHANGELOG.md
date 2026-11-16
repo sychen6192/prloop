@@ -324,6 +324,12 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
 
 ### Changed
 
+- **The requirement axis is told how to quote.** A quote stitched from a removed line and its
+  replacement — the natural way to show a rename — is on neither side of the diff, so it
+  never anchored, and a satisfied verdict resting on one was demoted to not-verifiable. The
+  prompt now asks for a verbatim quote from one side, without the diff's markers: the new
+  code, unless the point is code the change removed; a renamed or rewritten line by its new
+  version only. It says a quote not found in the diff is no evidence.
 - **`doctor --smoke` calls every model a review uses, not just the finders.** A skeptic the
   endpoint refused showed up only as a review that verified nothing — a skeptic failure fails
   open — and a requirement or triage model as a failed stage halfway through a run. The smoke
