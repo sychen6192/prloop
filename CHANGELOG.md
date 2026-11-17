@@ -387,6 +387,10 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
   - The compiler refuses an unused import or local (`noUnusedLocals`). The splits above left
     eight imports behind in six modules, which nothing reported; the selftest modules had
     carried 37 since they were split out of one file.
+  - `runStaticGate` was 316 lines and is 114. Sorting a changed file into analysable, stale,
+    unreadable or absent, running one profile's tools, the two wrong-checkout verdicts (now a
+    pure function), the merge-base comparison and the checkout warnings are each a function;
+    the twelve accumulators it juggled are one tally of what the working directory held.
 - **`rules/_base.md` is a review baseline: five axes, six structural checks, the 12 smells.**
   It reads a change along the `code-review-and-quality` skill's five axes in priority order —
   correctness, security, performance, architecture, readability — and adds six structural

@@ -20,7 +20,7 @@ import { normalizePath, type FileIndex } from "../libs/fileindex";
 import { log, logVerbose } from "../libs/log";
 import { commandExists } from "../libs/shell";
 import { filesForProfile, selectProfiles } from "../profiles";
-import type { ToolFinding } from "../profiles/types";
+import type { ToolFinding, Profile } from "../profiles/types";
 import type { FileDiff, ToolEvidence } from "../libs/types";
 import { baselineKey, factsAtBase, newAtHead } from "./baseline";
 import { projectDirsFor, runTool, type ToolRun } from "./toolrun";
@@ -106,6 +106,268 @@ export function filterToChangedLines(
   return { kept, dropped };
 }
 
+/** What the working directory turned out to hold, as the gate sorted each changed file. */
+interface Checkout {
+  /** Files whose content there is not the content under review. */
+  stale: string[];
+  /** Files that are there at all. */
+  analysable: number;
+  // Files prloop never read (binary, or past the blob size limit). Counted apart from stale
+  // ones so the two are not confused: one is the checkout's problem, the other is not.
+  unreadable: number;
+  // Files that ARE in the checkout but could not be read there (permissions, an I/O error).
+  // A third case again: nothing about the commit is wrong, so this must never feed the
+  // stale-checkout verdict.
+  unreadableOnDisk: string[];
+  // Changed files the profiles cover that the head has, and which of those the workdir lacks.
+  // A deleted file is in neither: the head does not have it either, so its absence says
+  // nothing about the checkout. Sets, because a file two profiles cover is one file.
+  expected: Set<string>;
+  absent: Set<string>;
+}
+
+/** Whether one changed file can be analysed where it sits; when it cannot, `checkout` learns why. */
+function analysableThere(p: string, workdir: string, index: FileIndex, checkout: Checkout): boolean {
+  const { stale, unreadableOnDisk, expected, absent } = checkout;
+  const abs = path.join(workdir, p);
+  const fd = index.exact(p);
+  if (fd?.changeType !== "delete") expected.add(p);
+  if (!fs.existsSync(abs)) {
+    if (fd?.changeType !== "delete") absent.add(p);
+    return false;
+  }
+  checkout.analysable++;
+  // No FileDiff means the profile matched something outside the change set; nothing to
+  // filter it against later anyway, so leave the existing behaviour alone.
+  if (!fd) return true;
+
+  // A file prloop could not fetch has no content to compare against — rightLines is
+  // empty because the blob was binary or over the size limit, NOT because the checkout
+  // is stale. Calling that a content mismatch accused the user's checkout of being wrong
+  // when the truth was that prloop never read the file. It is still excluded: with no
+  // hunks there are no changed lines, so any finding on it would be dropped downstream
+  // regardless. A file that is present but unreadable is a third case again.
+  switch (bucketWorkdirFile(fd, () => readLinesOrUndefined(abs))) {
+    case "not-fetched":
+      checkout.unreadable++;
+      return false;
+    case "unreadable":
+      unreadableOnDisk.push(p);
+      return false;
+    case "stale":
+      stale.push(p);
+      return false;
+    default:
+      return true;
+  }
+}
+
+/**
+ * Runs one profile's tools over its targets, and says which were skipped and why.
+ */
+async function runProfileTools(profile: Profile, targets: string[], workdir: string, index: FileIndex): Promise<ToolRun[]> {
+  // Tools within a profile are independent; run them together. A tool with a project
+  // marker runs once per project it resolves to, so a monorepo gets each of its projects
+  // checked instead of only whichever one happens to sit at the repo root.
+  // Whether the binary exists is a property of the machine, not of a project, so it is
+  // decided once per tool. Left inside runTool it fired once per resolved project, and a
+  // missing spotbugs on a three-module Maven build reported the same line three times —
+  // scaling with the repo's module count in the summary's Run notes.
+  const installed = await Promise.all(profile.tools.map((s) => commandExists(s.bin)));
+
+  // Several specs may share a name: one job, more than one way to invoke it (a standalone
+  // binary, or the same analyser as a build-tool plugin). The first variant whose binary is
+  // present wins and the rest are not run — a machine with both must not report everything
+  // twice. Declaration order is the preference order.
+  return Promise.all(
+    [...new Set(profile.tools.map((t) => t.name))].flatMap((name) => {
+      const i = profile.tools.findIndex((t, k) => t.name === name && installed[k]);
+      if (i < 0) {
+        const variants = profile.tools.filter((t) => t.name === name);
+        return [
+          Promise.resolve<ToolRun>({
+            spec: variants[0]!,
+            files: [],
+            findings: [],
+            skipped: `${[...new Set(variants.map((v) => v.bin))].join(" or ")} not found on PATH`,
+            unresolved: 0,
+            outside: [],
+          }),
+        ];
+      }
+      const spec = profile.tools[i]!;
+      const projects = projectDirsFor(spec, targets, workdir);
+      if (projects.length === 0) {
+        return [
+          Promise.resolve<ToolRun>({
+            spec,
+            files: [],
+            findings: [],
+            skipped: `no ${spec.requires} found above any changed file`,
+            unresolved: 0,
+            outside: [],
+          }),
+        ];
+      }
+      return projects.map(
+        async (p): Promise<ToolRun> => ({
+          spec,
+          files: p.files,
+          ...(await runTool(spec, profile, p.files, workdir, p.dir, index)),
+        }),
+      );
+    }),
+  );
+}
+
+/**
+ * Why the working directory is not the code under review, when what the gate found there says
+ * so outright — or undefined, and the gate goes on with the files it could analyse. Pure.
+ */
+function wrongCheckout(
+  checkout: Checkout,
+  workdir: string,
+  index: FileIndex,
+  sourceCommit: string | undefined,
+): { skippedReason: string; staleFiles?: string[] } | undefined {
+  const { stale, analysable, unreadable, unreadableOnDisk, expected, absent } = checkout;
+  // Not one changed file is there: the workdir is a checkout of something else — another
+  // repository, or a directory above or below this one's root. Each file used to be skipped
+  // on its own, silently, and the run logged "ran 0 tools": the same line a clean run logs.
+  // A change that only ADDS files is the one case where the right repository at an older
+  // commit looks the same, so that message names both.
+  if (expected.size > 0 && absent.size === expected.size) {
+    const one = absent.size === 1;
+    const added = [...absent].every((p) => index.exact(p)?.changeType === "add");
+    const named = [...absent].slice(0, 3).join(", ") + (absent.size > 3 ? ", ..." : "");
+    return {
+      skippedReason:
+        `${workdir} does not contain the code under review: ` +
+        (one
+          ? `the changed file the language profiles cover is not there (${named}). `
+          : `none of the ${absent.size} changed files the language profiles cover exist there (${named}). `) +
+        (added
+          ? `${one ? "It is" : "Every one of them is"} new in this change, so this is another repository or this ` +
+            `one at a commit from before ${one ? "it" : "them"} — ` +
+            `${sourceCommit ? `run \`git checkout ${sourceCommit}\` there` : "check it out at the iteration's source commit"}, `
+          : `It is not a checkout of this repository's root — `) +
+        `point PRR_WORKTREE_REPO at a clone of this repository and let prloop cut its own worktree, ` +
+        `or clear PRR_WORKTREE_REPO and PRR_WORKDIR to disable static analysis`,
+    };
+  }
+
+  // Every CHECKABLE file differing means the checkout is simply not this PR — a stale branch
+  // or the wrong commit. Say that once, instead of listing every file in the change. Files
+  // prloop never read are excluded from the denominator: they are not evidence either way,
+  // and counting them was enough to stop this verdict from ever firing on a repo that
+  // happens to contain one oversized file.
+  const checkable = analysable - unreadable - unreadableOnDisk.length;
+  if (checkable > 0 && stale.length === checkable) {
+    return {
+      staleFiles: stale,
+      skippedReason:
+        `${workdir} does not contain the code under review: all ${stale.length} checkable ` +
+        `files differ from iteration content` +
+        (unreadable > 0 ? ` (${unreadable} more were never fetched: binary or over the size limit)` : "") +
+        (unreadableOnDisk.length > 0
+          ? ` (${unreadableOnDisk.length} more exist there but could not be read — permissions?)`
+          : "") +
+        `. ` +
+        (sourceCommit
+          ? `Run \`git checkout ${sourceCommit}\` there`
+          : `Check it out at the iteration's source commit`) +
+        `, point PRR_WORKTREE_REPO at a clone and let prloop cut its own, or clear both to disable static analysis`,
+    };
+  }
+  return undefined;
+}
+
+/**
+ * PRR_STATIC_BASELINE: the fact tools ran at the merge base as well, so what the head reports
+ * splits three ways — on a changed line and already there (not this change's, not posted), on
+ * a changed line and new (a fact, as before), and new somewhere the change did not touch: the
+ * caller it broke, named in the summary.
+ */
+async function compareWithBase(input: {
+  profiles: Profile[];
+  ranTools: string[];
+  files: FileDiff[];
+  baseWorkdir: string;
+  workdir: string;
+  index: FileIndex;
+  /** Everything the tools reported at the head, and the fact-tier findings outside the change. */
+  all: ToolFinding[];
+  outsideFacts: ToolFinding[];
+  /** The fact-tier findings on changed lines. */
+  facts: ToolFinding[];
+}): Promise<{ facts: ToolFinding[]; broke: ToolFinding[]; baseline: NonNullable<StaticResult["baseline"]> }> {
+  const { profiles, ranTools, files, baseWorkdir, workdir, index, all, outsideFacts } = input;
+  const base = await factsAtBase(profiles, new Set(ranTools), files, baseWorkdir);
+  const headCache = new Map<string, string[]>();
+  const headLine = (f: ToolFinding) => {
+    const fd = index.exact(f.file);
+    if (fd) return fd.rightLines[f.line - 1] ?? "";
+    let lines = headCache.get(f.file);
+    if (!lines) {
+      lines = readLinesOrUndefined(path.join(workdir, f.file)) ?? [];
+      headCache.set(f.file, lines);
+    }
+    return lines[f.line - 1] ?? "";
+  };
+  const onChanged = new Set(input.facts);
+  const alreadyThere = new Set<ToolFinding>();
+  const broke: ToolFinding[] = [];
+  let preExisting = 0;
+  for (const [tool, baseKeys] of base.byTool) {
+    const head = [...all.filter((f) => f.tier === "fact" && f.tool === tool), ...outsideFacts.filter((f) => f.tool === tool)].map(
+      (f) => ({ f, key: baselineKey(f.tool, f.ruleId, f.file, headLine(f)) }),
+    );
+    const { fresh, existing } = newAtHead(head, baseKeys);
+    for (const x of existing) {
+      if (onChanged.has(x.f)) {
+        alreadyThere.add(x.f);
+        preExisting++;
+      }
+    }
+    for (const x of fresh) if (!onChanged.has(x.f)) broke.push(x.f);
+  }
+  // An error the merge base already had is not this change's, even on a line it touched.
+  const facts = input.facts.filter((f) => !alreadyThere.has(f));
+  broke.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+  const baseline = { tools: [...base.byTool.keys()], preExisting, skipped: base.skipped };
+  log(
+    `static baseline: ${baseline.tools.join(", ") || "no fact tool"} also ran at the merge base — ` +
+      `${preExisting} finding(s) on changed lines already existed there and are not posted; ` +
+      `${broke.length} new outside the changed lines, named in the summary` +
+      (base.skipped.length > 0 ? `; not compared: ${base.skipped.map((s) => `${s.tool} (${s.reason.slice(0, 120)})`).join("; ")}` : ""),
+  );
+  return { facts, broke, baseline };
+}
+
+function warnAboutCheckout(checkout: Checkout, sourceCommit: string | undefined): void {
+  const { stale, unreadable, unreadableOnDisk } = checkout;
+  if (stale.length > 0) {
+    log(
+      `[WARN] static: ${stale.length} files skipped, working-directory content differs from the ` +
+        `iteration under review — check out ${sourceCommit ?? "the iteration's source commit"} ` +
+        `there, and check for uncommitted changes or a build step that rewrites sources ` +
+        `(${stale.slice(0, 5).join(", ")}${stale.length > 5 ? ", ..." : ""})`,
+    );
+  }
+  if (unreadable > 0) {
+    logVerbose(`static: ${unreadable} files not analysed, prloop could not read them (binary or over the size limit)`);
+  }
+  if (unreadableOnDisk.length > 0) {
+    // Deliberately not the stale-checkout message: the commit is fine, the file is not
+    // readable. Pointing this at `git checkout` sent people to fix the wrong thing.
+    log(
+      `[WARN] static: ${unreadableOnDisk.length} files exist in the working directory but could not be read ` +
+        `(permissions, or not a regular file) — not analysed, and not evidence of a stale checkout ` +
+        `(${unreadableOnDisk.slice(0, 5).join(", ")}${unreadableOnDisk.length > 5 ? ", ..." : ""})`,
+    );
+  }
+}
+
 export async function runStaticGate(
   files: FileDiff[],
   // The FileIndex built at intake — tool-reported paths are resolved through it, once, at
@@ -154,110 +416,13 @@ export async function runStaticGate(
   const ranTools: string[] = [];
   const skipped: Array<{ tool: string; reason: string }> = [];
   let unresolved = 0;
-
-  const stale: string[] = [];
-  let analysable = 0;
-  // Files prloop never read (binary, or past the blob size limit). Counted apart from stale
-  // ones so the two are not confused: one is the checkout's problem, the other is not.
-  let unreadable = 0;
-  // Files that ARE in the checkout but could not be read there (permissions, an I/O error).
-  // A third case again: nothing about the commit is wrong, so this must never feed the
-  // stale-checkout verdict below.
-  const unreadableOnDisk: string[] = [];
-  // Changed files the profiles cover that the head has, and which of those the workdir lacks.
-  // A deleted file is in neither: the head does not have it either, so its absence says
-  // nothing about the checkout. Sets, because a file two profiles cover is one file.
-  const expected = new Set<string>();
-  const absent = new Set<string>();
+  const checkout: Checkout = { stale: [], analysable: 0, unreadable: 0, unreadableOnDisk: [], expected: new Set(), absent: new Set() };
 
   for (const profile of profiles) {
-    const targets = filesForProfile(profile, changedPaths).filter((p) => {
-      const abs = path.join(workdir, p);
-      const fd = index.exact(p);
-      if (fd?.changeType !== "delete") expected.add(p);
-      if (!fs.existsSync(abs)) {
-        if (fd?.changeType !== "delete") absent.add(p);
-        return false;
-      }
-      analysable++;
-      // No FileDiff means the profile matched something outside the change set; nothing to
-      // filter it against later anyway, so leave the existing behaviour alone.
-      if (!fd) return true;
-
-      // A file prloop could not fetch has no content to compare against — rightLines is
-      // empty because the blob was binary or over the size limit, NOT because the checkout
-      // is stale. Calling that a content mismatch accused the user's checkout of being wrong
-      // when the truth was that prloop never read the file. It is still excluded: with no
-      // hunks there are no changed lines, so any finding on it would be dropped downstream
-      // regardless. A file that is present but unreadable is a third case again.
-      switch (bucketWorkdirFile(fd, () => readLinesOrUndefined(abs))) {
-        case "not-fetched":
-          unreadable++;
-          return false;
-        case "unreadable":
-          unreadableOnDisk.push(p);
-          return false;
-        case "stale":
-          stale.push(p);
-          return false;
-        default:
-          return true;
-      }
-    });
+    const targets = filesForProfile(profile, changedPaths).filter((p) => analysableThere(p, workdir, index, checkout));
     if (targets.length === 0) continue;
 
-    // Tools within a profile are independent; run them together. A tool with a project
-    // marker runs once per project it resolves to, so a monorepo gets each of its projects
-    // checked instead of only whichever one happens to sit at the repo root.
-    // Whether the binary exists is a property of the machine, not of a project, so it is
-    // decided once per tool. Left inside runTool it fired once per resolved project, and a
-    // missing spotbugs on a three-module Maven build reported the same line three times —
-    // scaling with the repo's module count in the summary's Run notes.
-    const installed = await Promise.all(profile.tools.map((s) => commandExists(s.bin)));
-
-    // Several specs may share a name: one job, more than one way to invoke it (a standalone
-    // binary, or the same analyser as a build-tool plugin). The first variant whose binary is
-    // present wins and the rest are not run — a machine with both must not report everything
-    // twice. Declaration order is the preference order.
-    const results = await Promise.all(
-      [...new Set(profile.tools.map((t) => t.name))].flatMap((name) => {
-        const i = profile.tools.findIndex((t, k) => t.name === name && installed[k]);
-        if (i < 0) {
-          const variants = profile.tools.filter((t) => t.name === name);
-          return [
-            Promise.resolve<ToolRun>({
-              spec: variants[0]!,
-              files: [],
-              findings: [],
-              skipped: `${[...new Set(variants.map((v) => v.bin))].join(" or ")} not found on PATH`,
-              unresolved: 0,
-              outside: [],
-            }),
-          ];
-        }
-        const spec = profile.tools[i]!;
-        const projects = projectDirsFor(spec, targets, workdir);
-        if (projects.length === 0) {
-          return [
-            Promise.resolve<ToolRun>({
-              spec,
-              files: [],
-              findings: [],
-              skipped: `no ${spec.requires} found above any changed file`,
-              unresolved: 0,
-              outside: [],
-            }),
-          ];
-        }
-        return projects.map(
-          async (p): Promise<ToolRun> => ({
-            spec,
-            files: p.files,
-            ...(await runTool(spec, profile, p.files, workdir, p.dir, index)),
-          }),
-        );
-      }),
-    );
+    const results = await runProfileTools(profile, targets, workdir, index);
     for (const r of results) {
       if (r.skipped) {
         skipped.push({ tool: r.spec.name, reason: r.skipped });
@@ -271,56 +436,8 @@ export async function runStaticGate(
     }
   }
 
-  // Not one changed file is there: the workdir is a checkout of something else — another
-  // repository, or a directory above or below this one's root. Each file used to be skipped
-  // on its own, silently, and the run logged "ran 0 tools": the same line a clean run logs.
-  // A change that only ADDS files is the one case where the right repository at an older
-  // commit looks the same, so that message names both.
-  if (expected.size > 0 && absent.size === expected.size) {
-    const one = absent.size === 1;
-    const added = [...absent].every((p) => index.exact(p)?.changeType === "add");
-    const named = [...absent].slice(0, 3).join(", ") + (absent.size > 3 ? ", ..." : "");
-    return {
-      ...EMPTY,
-      skippedReason:
-        `${workdir} does not contain the code under review: ` +
-        (one
-          ? `the changed file the language profiles cover is not there (${named}). `
-          : `none of the ${absent.size} changed files the language profiles cover exist there (${named}). `) +
-        (added
-          ? `${one ? "It is" : "Every one of them is"} new in this change, so this is another repository or this ` +
-            `one at a commit from before ${one ? "it" : "them"} — ` +
-            `${sourceCommit ? `run \`git checkout ${sourceCommit}\` there` : "check it out at the iteration's source commit"}, `
-          : `It is not a checkout of this repository's root — `) +
-        `point PRR_WORKTREE_REPO at a clone of this repository and let prloop cut its own worktree, ` +
-        `or clear PRR_WORKTREE_REPO and PRR_WORKDIR to disable static analysis`,
-    };
-  }
-
-  // Every CHECKABLE file differing means the checkout is simply not this PR — a stale branch
-  // or the wrong commit. Say that once, instead of listing every file in the change. Files
-  // prloop never read are excluded from the denominator: they are not evidence either way,
-  // and counting them was enough to stop this verdict from ever firing on a repo that
-  // happens to contain one oversized file.
-  const checkable = analysable - unreadable - unreadableOnDisk.length;
-  if (checkable > 0 && stale.length === checkable) {
-    return {
-      ...EMPTY,
-      staleFiles: stale,
-      skippedReason:
-        `${workdir} does not contain the code under review: all ${stale.length} checkable ` +
-        `files differ from iteration content` +
-        (unreadable > 0 ? ` (${unreadable} more were never fetched: binary or over the size limit)` : "") +
-        (unreadableOnDisk.length > 0
-          ? ` (${unreadableOnDisk.length} more exist there but could not be read — permissions?)`
-          : "") +
-        `. ` +
-        (sourceCommit
-          ? `Run \`git checkout ${sourceCommit}\` there`
-          : `Check it out at the iteration's source commit`) +
-        `, point PRR_WORKTREE_REPO at a clone and let prloop cut its own, or clear both to disable static analysis`,
-    };
-  }
+  const wrong = wrongCheckout(checkout, workdir, index, sourceCommit);
+  if (wrong) return { ...EMPTY, ...wrong };
 
   const { kept, dropped } = filterToChangedLines(all, index);
   let facts = kept.filter((f) => f.tier === "fact");
@@ -328,45 +445,7 @@ export async function runStaticGate(
   let broke: ToolFinding[] | undefined;
   let baseline: StaticResult["baseline"];
   if (baseWorkdir) {
-    const base = await factsAtBase(profiles, new Set(ranTools), files, baseWorkdir);
-    const headCache = new Map<string, string[]>();
-    const headLine = (f: ToolFinding) => {
-      const fd = index.exact(f.file);
-      if (fd) return fd.rightLines[f.line - 1] ?? "";
-      let lines = headCache.get(f.file);
-      if (!lines) {
-        lines = readLinesOrUndefined(path.join(workdir, f.file)) ?? [];
-        headCache.set(f.file, lines);
-      }
-      return lines[f.line - 1] ?? "";
-    };
-    const onChanged = new Set(facts);
-    const stale = new Set<ToolFinding>();
-    broke = [];
-    let preExisting = 0;
-    for (const [tool, baseKeys] of base.byTool) {
-      const head = [...all.filter((f) => f.tier === "fact" && f.tool === tool), ...outsideFacts.filter((f) => f.tool === tool)].map(
-        (f) => ({ f, key: baselineKey(f.tool, f.ruleId, f.file, headLine(f)) }),
-      );
-      const { fresh, existing } = newAtHead(head, baseKeys);
-      for (const x of existing) {
-        if (onChanged.has(x.f)) {
-          stale.add(x.f);
-          preExisting++;
-        }
-      }
-      for (const x of fresh) if (!onChanged.has(x.f)) broke.push(x.f);
-    }
-    // An error the merge base already had is not this change's, even on a line it touched.
-    facts = facts.filter((f) => !stale.has(f));
-    broke.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
-    baseline = { tools: [...base.byTool.keys()], preExisting, skipped: base.skipped };
-    log(
-      `static baseline: ${baseline.tools.join(", ") || "no fact tool"} also ran at the merge base — ` +
-        `${preExisting} finding(s) on changed lines already existed there and are not posted; ` +
-        `${broke.length} new outside the changed lines, named in the summary` +
-        (base.skipped.length > 0 ? `; not compared: ${base.skipped.map((s) => `${s.tool} (${s.reason.slice(0, 120)})`).join("; ")}` : ""),
-    );
+    ({ facts, broke, baseline } = await compareWithBase({ profiles, ranTools, files, baseWorkdir, workdir, index, all, outsideFacts, facts }));
   }
   const needsTriage = kept.filter((f) => f.tier === "triage");
   const suppressedCount = kept.filter((f) => f.tier === "suppress").length;
@@ -384,26 +463,7 @@ export async function runStaticGate(
       (unresolved > 0 ? `, ${unresolved} with paths that resolved to no changed file` : ""),
   );
   for (const s of skipped) logVerbose(`  skipped ${s.tool}: ${s.reason}`);
-  if (stale.length > 0) {
-    log(
-      `[WARN] static: ${stale.length} files skipped, working-directory content differs from the ` +
-        `iteration under review — check out ${sourceCommit ?? "the iteration's source commit"} ` +
-        `there, and check for uncommitted changes or a build step that rewrites sources ` +
-        `(${stale.slice(0, 5).join(", ")}${stale.length > 5 ? ", ..." : ""})`,
-    );
-  }
-  if (unreadable > 0) {
-    logVerbose(`static: ${unreadable} files not analysed, prloop could not read them (binary or over the size limit)`);
-  }
-  if (unreadableOnDisk.length > 0) {
-    // Deliberately not the stale-checkout message: the commit is fine, the file is not
-    // readable. Pointing this at `git checkout` sent people to fix the wrong thing.
-    log(
-      `[WARN] static: ${unreadableOnDisk.length} files exist in the working directory but could not be read ` +
-        `(permissions, or not a regular file) — not analysed, and not evidence of a stale checkout ` +
-        `(${unreadableOnDisk.slice(0, 5).join(", ")}${unreadableOnDisk.length > 5 ? ", ..." : ""})`,
-    );
-  }
+  warnAboutCheckout(checkout, sourceCommit);
 
   const reported = all.flatMap((f) => {
     const fd = index.exact(f.file);
@@ -415,7 +475,7 @@ export async function runStaticGate(
     suppressedCount,
     ranTools,
     skipped,
-    staleFiles: stale,
+    staleFiles: checkout.stale,
     unresolved,
     evidence: { analysed, reported: [...new Set(reported)] },
     ...(broke === undefined ? {} : { broke }),
