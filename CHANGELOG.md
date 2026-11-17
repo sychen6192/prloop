@@ -380,6 +380,10 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
     need and return what they made, over one small read-only scope; there is no stage interface
     and no context object phases write into. Every string the old function held — each log
     line, artifact name and timing key — is in the new one, and nothing else is.
+  - `renderSummary` was 258 lines and is 41: the code check, the lanes, the findings not
+    commented, the ones with no line, what the change broke elsewhere and the run notes are
+    each a function that returns its lines, as the requirement section and the thread status
+    already were.
 - **`rules/_base.md` is a review baseline: five axes, six structural checks, the 12 smells.**
   It reads a change along the `code-review-and-quality` skill's five axes in priority order —
   correctness, security, performance, architecture, readability — and adds six structural
