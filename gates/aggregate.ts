@@ -347,6 +347,16 @@ function laneOf(f: AnchoredFinding): "silenced" | "pre-existing" | undefined {
   return undefined;
 }
 
+/** The code axis of a run that reviewed nothing: no findings, every count zero. */
+export function emptyAggregate(): AggregateResult {
+  return {
+    inline: [],
+    belowBar: [],
+    degraded: [],
+    stats: { raw: 0, afterDedupe: 0, anchored: 0, survived: 0, refuted: 0, inline: 0, byFailure: {}, excluded: 0, dismissed: 0 },
+  };
+}
+
 /** The anchored candidates, split by what is already known about each one. */
 export interface CandidateParts {
   // Never seen before: what the verifier is asked about.

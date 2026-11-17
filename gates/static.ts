@@ -71,6 +71,11 @@ const EMPTY: StaticResult = {
   unresolved: 0,
 };
 
+/** A gate that did not run, and why. The caller's own reasons — skipped by config, no worktree, crashed — use it too. */
+export function skippedStatic(skippedReason: string): StaticResult {
+  return { ...EMPTY, skippedReason };
+}
+
 /** reviewdog's `added` filter mode: keep only findings on lines this PR changed. */
 export function filterToChangedLines(
   findings: ToolFinding[],

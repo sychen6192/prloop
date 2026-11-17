@@ -374,6 +374,12 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
   - `publish/lifecycle.ts` did three jobs and keeps one, stale threads. Where a re-run resumes
     is `publish/resume.ts`; the dismissals, outcomes and tally read back from a PR's threads
     are `publish/harvest.ts`.
+  - `runReview` was one function of 528 lines. It is the schedule now, 157 lines: which phase
+    starts when, what runs beside what, and what waits for what, with every promise started and
+    awaited there. The phases are thirteen named functions in the same file that take what they
+    need and return what they made, over one small read-only scope; there is no stage interface
+    and no context object phases write into. Every string the old function held — each log
+    line, artifact name and timing key — is in the new one, and nothing else is.
 - **`rules/_base.md` is a review baseline: five axes, six structural checks, the 12 smells.**
   It reads a change along the `code-review-and-quality` skill's five axes in priority order —
   correctness, security, performance, architecture, readability — and adds six structural

@@ -18,29 +18,29 @@ import {
   excludedCategories,
   isDryRun,
 } from "./config";
-import { describeTier, runTier } from "./libs/tier";
+import { describeTier, runTier, type RiskTier } from "./libs/tier";
 import type { ReviewContext } from "./libs/context";
 import type { ConventionDoc } from "./libs/conventions";
 import { FileIndex } from "./libs/fileindex";
 import type { ReviewHost } from "./libs/host";
 import { renderConventions } from "./libs/conventions";
-import { anchorAndDedupe, finalizeCodeAxis, markEarlierPushes, partitionCandidates } from "./gates/aggregate";
+import { anchorAndDedupe, emptyAggregate, finalizeCodeAxis, markEarlierPushes, partitionCandidates } from "./gates/aggregate";
 import { runFinders } from "./gates/finder";
 import { checkClaims, contradictionOutcome } from "./gates/claims";
 import { runRequirementGate, toRequirementFindings } from "./gates/requirement";
 import { applyVerdicts, runSkeptic } from "./gates/skeptic";
-import { runStaticGate, type StaticResult } from "./gates/static";
+import { runStaticGate, skippedStatic, type StaticResult } from "./gates/static";
 import { triageAndConvert } from "./gates/triage";
 import { checkFixes } from "./gates/fixcheck";
 import { isWorktreeFailure, prepareWorktree, type PreparedWorktree } from "./git/worktree";
-import { createRunDir, createSkipDir } from "./libs/artifacts";
+import { createRunDir, createSkipDir, type RunDir } from "./libs/artifacts";
 import { configSnapshot } from "./libs/configreport";
 import { runStamp } from "./libs/stamp";
 import { toReplayBundle } from "./gates/replay";
 import { tokensOf } from "./models/runner";
 import { dismissedCategoryHints, loadDismissals } from "./libs/learnings";
 import { banner, log } from "./libs/log";
-import type { AnchoredFinding, ModelRunner, RequirementResult, AggregateResult, SkepticOutcome } from "./libs/types";
+import type { AggregateResult, AnchoredFinding, ModelRunner, RequirementResult, SkepticOutcome, TokenTotals } from "./libs/types";
 import { harvestClosedThreads, postedFingerprintsOnPr, publish, type PublishResult } from "./publish/publish";
 import type { LeaseHandle } from "./publish/lease";
 import { renderReviewHtml } from "./publish/reviewhtml";
@@ -167,15 +167,9 @@ async function skipTerminalPr(
   if (harvest.dismissals > 0 || harvest.outcomes > 0) {
     log(`Recorded ${harvest.dismissals} dismissals and ${harvest.outcomes} findings the author acted on`);
   }
-  const agg: AggregateResult = {
-    inline: [],
-    belowBar: [],
-    degraded: [],
-    stats: { raw: 0, afterDedupe: 0, anchored: 0, survived: 0, refuted: 0, inline: 0, byFailure: {}, excluded: 0, dismissed: 0 },
-  };
   return {
     ctx,
-    agg,
+    agg: emptyAggregate(),
     req: { workItems: [], criteria: [], extras: [], skipped: reason },
     reqFindings: [],
     runDir: run.dir,
@@ -187,13 +181,60 @@ async function skipTerminalPr(
   };
 }
 
-export async function runReview(opts: ReviewRunOptions): Promise<ReviewRunResult> {
-  const started = Date.now();
-  const { host } = opts;
-  const { ref } = host;
-  // Wall time per stage, in ms, for result.json. Stages that run side by side overlap, so
-  // these do not sum to the run's duration; each says how long its own stage held the run up
-  // at most, which is the question when a review is slow.
+// --- One review -------------------------------------------------------------------------
+// runReview is the schedule: which phase starts when, what runs beside what, and what waits
+// for what. Every promise is started and every one is awaited there, so the concurrency can
+// be read in one place and no phase can reorder it. The phases below it each do one thing,
+// take what they need and hand back what they made. There is deliberately no stage interface
+// and no context object that phases write their results into: a phase's inputs are its
+// parameters and its output is its return value.
+
+type FinderFleet = Awaited<ReturnType<typeof runFinders>>;
+type RequirementOutput = Awaited<ReturnType<typeof runRequirementGate>>;
+type TriageOutput = Awaited<ReturnType<typeof triageAndConvert>>;
+type Timed = <T>(stage: string, work: Promise<T>) => Promise<T>;
+
+/**
+ * What every phase of one review works from. Built once, after intake, and never reassigned:
+ * a phase reads it and may append to its two lists; everything a phase produces goes back to
+ * runReview as a return value.
+ */
+interface Review {
+  readonly opts: ReviewRunOptions;
+  readonly host: ReviewHost;
+  readonly ctx: ReviewContext;
+  /** This run's directory under runs/. */
+  readonly run: RunDir;
+  // How much review this change gets (PRR_RISK_TIERS): the finders, the verifier rounds and
+  // the inline bar, from its size and the paths it touches. Everything configured when off.
+  readonly tier: RiskTier;
+  // A change with no code in it — docs and config, or only deleted files — still runs, and
+  // still publishes: the sticky summary carries the resume point forward and closes threads
+  // whose code the push deleted (skipping it wedged `--since auto` on a docs-only push), and
+  // the requirement axis does not depend on code at all. Only the code axis stands down.
+  readonly noCode: boolean;
+  readonly started: number;
+  readonly timed: Timed;
+  // Stages that threw outright (vs returning their own error fields); reported as
+  // incomplete so the run exits 3 instead of pretending the stage passed.
+  readonly stageFailures: string[];
+  // Kept apart from stageFailures on purpose. Only a stage that PRODUCES the review can
+  // hold the `--since auto` resume point (publish/resume.ts watermarkFor), and reading
+  // that set back out of stageFailures by matching its strings would quietly enrol the next
+  // stage somebody adds to it — including the linters, whose crash is explicitly not a
+  // missing review.
+  readonly unreviewed: string[];
+  // The whole pull request, read at most once and shared. The requirement axis judges
+  // against it on an incremental run; the code axis asks it which lines this push left alone
+  // an earlier push of the same PR wrote. Blobs are content-addressed and cached, so the read
+  // fetches only the files this push did not touch.
+  readonly wholePr: () => Promise<ReviewContext>;
+}
+
+// Wall time per stage, in ms, for result.json. Stages that run side by side overlap, so
+// these do not sum to the run's duration; each says how long its own stage held the run up
+// at most, which is the question when a review is slow.
+function stageTimer(): { timings: Record<string, number>; timed: Timed } {
   const timings: Record<string, number> = {};
   const timed = async <T>(stage: string, work: Promise<T>): Promise<T> => {
     const t0 = Date.now();
@@ -203,29 +244,13 @@ export async function runReview(opts: ReviewRunOptions): Promise<ReviewRunResult
       timings[stage] = Date.now() - t0;
     }
   };
+  return { timings, timed };
+}
 
-  banner("Step 1/4: fetch PR changes");
-  const ctx = await timed("intake", host.intake(opts.compareTo));
-
-  // A merged pull request refuses every write, so a review of one buys nothing and costs
-  // everything: the README's cron loop kept paying for the finders, the skeptic and triage on
-  // PRs that had merged weeks ago, then watched every createThread fail with "the pull
-  // request is completed" and exit 3 — on every tick, for as long as the URL stayed in
-  // prs.txt. That also poisoned the exit-3 signal, which is supposed to mean a stage failed.
-  //
-  // --dry-run still reviews it, and that is the escape hatch rather than a knob: reviewing
-  // historical PRs is exactly what PROPOSAL §12's golden set is built from, and a dry run
-  // already means "compute everything, write nothing".
-  //
-  // The honest cost note: intake has already fetched the PR, its iterations and two blobs
-  // per changed file by the time we get here. What this saves is the model budget, which is
-  // the part that is measured in money. Skipping before the REST spend would need a status
-  // probe of its own on the host, and is a different change.
-  const terminal = host.terminal(ctx.pr);
-  if (terminal && !isDryRun()) {
-    return skipTerminalPr(host, ctx, terminal, started);
-  }
-
+/** Opens the run's directory and records what the run started from, before any stage can fail. */
+async function openReview(opts: ReviewRunOptions, ctx: ReviewContext, started: number, timed: Timed): Promise<Review> {
+  const { host } = opts;
+  const { ref } = host;
   const run = createRunDir(ref, ctx.iteration.id);
   log(`artifacts: ${run.dir}`);
 
@@ -238,8 +263,6 @@ export async function runReview(opts: ReviewRunOptions): Promise<ReviewRunResult
   // used which prompts.
   run.saveJson("stamp.json", await runStamp());
 
-  // How much review this change gets (PRR_RISK_TIERS): the finders, the verifier rounds and
-  // the inline bar, from its size and the paths it touches. Everything configured when off.
   const tier = runTier(ctx.files);
 
   run.saveJson("context.json", {
@@ -258,46 +281,43 @@ export async function runReview(opts: ReviewRunOptions): Promise<ReviewRunResult
     skipped: ctx.skipped,
   });
 
-  // A change with no code in it — docs and config, or only deleted files — still runs, and
-  // still publishes: the sticky summary carries the resume point forward and closes threads
-  // whose code the push deleted (skipping it wedged `--since auto` on a docs-only push), and
-  // the requirement axis does not depend on code at all. Only the code axis stands down.
   const noCode = ctx.files.length === 0;
   if (noCode) log("No code in this change — the code axis has nothing to review");
   else if (RISK_TIERS) log(`risk tier: ${describeTier(tier)}`);
 
-  // The whole pull request, read at most once and shared. The requirement axis judges
-  // against it on an incremental run; the code axis asks it which lines this push left alone
-  // an earlier push of the same PR wrote. Blobs are content-addressed and cached, so the read
-  // fetches only the files this push did not touch.
   let wholePrRead: Promise<ReviewContext> | undefined;
   const wholePr = () => (wholePrRead ??= host.intake(0, { text: true }));
 
-  // The two axes run concurrently and blind to each other: neither model sees the other's
-  // output, so "the code is clean" can't excuse a missing requirement, or vice versa.
-  banner("Step 2/4: static analysis, requirement axis and code axis");
+  return { opts, host, ctx, run, tier, noCode, started, timed, stageFailures: [], unreviewed: [], wholePr };
+}
 
-  // The requirement axis is deliberately NOT part of the barrier below. Its output is only
-  // needed at publish time, and the gate is non-fatal by design — so letting it hold the
-  // pipeline is all cost and no benefit. On a real run its model call ran 300s past the
-  // finders and step 3 sat idle the whole time; with a long timeout that idle window is the
-  // full timeout. It runs in the background and is collected just before publishing.
-  //
-  // And it reads the whole pull request, never just this push. Criteria are met by the PR,
-  // and on `--since auto` the context above holds only what changed since the last review:
-  // judged against that, a criterion delivered two pushes ago came back "missing", the
-  // dispute pass saw the same partial diff and could not refute it, and the status failed
-  // the PR for work it already contained. So an incremental run reads the PR a second time,
-  // whole, through the host's intake again. Blobs are content-addressed and cached, so the
-  // second read fetches only the files this push left alone.
-  //
-  // Whole, and not only its code: a criterion met in a config file or a document is not
-  // missing because it is not code. So the read that feeds this axis includes the changed
-  // non-code text as well, and costs those files' blob reads — which is why the gate asks
-  // for it only once it knows there are criteria to judge.
-  const reqPromise = (
+/**
+ * Starts the requirement axis and returns without waiting for it.
+ *
+ * The requirement axis is deliberately NOT part of the barrier the code axis waits at. Its
+ * output is only needed at publish time, and the gate is non-fatal by design — so letting it
+ * hold the pipeline is all cost and no benefit. On a real run its model call ran 300s past the
+ * finders and step 3 sat idle the whole time; with a long timeout that idle window is the
+ * full timeout. It runs in the background and is collected just before publishing.
+ *
+ * And it reads the whole pull request, never just this push. Criteria are met by the PR,
+ * and on `--since auto` the context holds only what changed since the last review: judged
+ * against that, a criterion delivered two pushes ago came back "missing", the dispute pass
+ * saw the same partial diff and could not refute it, and the status failed the PR for work it
+ * already contained. So an incremental run reads the PR a second time, whole, through the
+ * host's intake again. Blobs are content-addressed and cached, so the second read fetches
+ * only the files this push left alone.
+ *
+ * Whole, and not only its code: a criterion met in a config file or a document is not
+ * missing because it is not code. So the read that feeds this axis includes the changed
+ * non-code text as well, and costs those files' blob reads — which is why the gate asks
+ * for it only once it knows there are criteria to judge.
+ */
+function startRequirementAxis(review: Review): Promise<RequirementOutput> {
+  const { ctx, host, opts, wholePr } = review;
+  return (
     SKIP_REQUIREMENT
-      ? Promise.resolve<Awaited<ReturnType<typeof runRequirementGate>>>({
+      ? Promise.resolve<RequirementOutput>({
           result: {
             workItems: [],
             criteria: [],
@@ -315,18 +335,23 @@ export async function runReview(opts: ReviewRunOptions): Promise<ReviewRunResult
           runner: opts.runner,
           requirements: () => host.requirements(),
         })
-  ).catch((e): Awaited<ReturnType<typeof runRequirementGate>> => {
+  ).catch((e): RequirementOutput => {
     const msg = e instanceof Error ? e.message : String(e);
     log(`[FAIL] requirement axis threw: ${msg}`);
     return { result: { workItems: [], criteria: [], extras: [], error: msg } };
   });
+}
 
-  // The reviewed repo's own convention docs, so the rules' "repo conventions override the
-  // baseline" clause has real text to fire on instead of the model's memory of a file it
-  // was never shown. Fetched at the TARGET commit (the base branch as of this iteration),
-  // not the source: the source branch is the author's, and a CLAUDE.md edited in the same
-  // PR would otherwise steer the review of that very PR. Non-fatal: most repos have none,
-  // and a failed fetch costs the finder its context bonus, not the run.
+/**
+ * The reviewed repo's own convention docs, so the rules' "repo conventions override the
+ * baseline" clause has real text to fire on instead of the model's memory of a file it
+ * was never shown. Fetched at the TARGET commit (the base branch as of this iteration),
+ * not the source: the source branch is the author's, and a CLAUDE.md edited in the same
+ * PR would otherwise steer the review of that very PR. Non-fatal: most repos have none,
+ * and a failed fetch costs the finder its context bonus, not the run.
+ */
+async function readConventions(review: Review): Promise<ConventionDoc[]> {
+  const { ctx, host, noCode, timed } = review;
   const conventionDocs =
     ctx.iteration.targetRefCommit && !noCode
       ? await timed("conventions", host.conventions(
@@ -338,44 +363,46 @@ export async function runReview(opts: ReviewRunOptions): Promise<ReviewRunResult
         })
       : [];
   if (conventionDocs.length > 0) log(`repo conventions: ${conventionDocs.map((d) => d.path).join(", ")}`);
-  const conventions = renderConventions(conventionDocs);
+  return conventionDocs;
+}
 
-  // Stages that threw outright (vs returning their own error fields); reported as
-  // incomplete so the run exits 3 instead of pretending the stage passed.
-  const stageFailures: string[] = [];
-  // Kept apart from stageFailures on purpose. Only a stage that PRODUCES the review can
-  // hold the `--since auto` resume point (publish/resume.ts watermarkFor), and reading
-  // that set back out of stageFailures by matching its strings would quietly enrol the next
-  // stage somebody adds to it — including the linters, whose crash is explicitly not a
-  // missing review.
-  const unreviewed: string[] = [];
-
-  // Which fingerprints are already on the pull request, read beside the finders. A finding
-  // an earlier run posted skips the skeptic: publish() will not post it again, and verifying
-  // it again was paid for on every re-review of a PR whose threads were already known.
-  // Failing to read them costs only that saving: everything is verified, as before.
-  const postedRead = postedFingerprintsOnPr(host).catch((e): ReadonlySet<string> => {
+/**
+ * Which fingerprints are already on the pull request. A finding an earlier run posted skips
+ * the skeptic: publish() will not post it again, and verifying it again was paid for on every
+ * re-review of a PR whose threads were already known. Failing to read them costs only that
+ * saving: everything is verified, as before.
+ */
+function readPostedFingerprints(host: ReviewHost): Promise<ReadonlySet<string>> {
+  return postedFingerprintsOnPr(host).catch((e): ReadonlySet<string> => {
     log(`[WARN] could not read which findings are already posted, so all of them are verified: ${e instanceof Error ? e.message : String(e)}`);
     return new Set();
   });
+}
 
-  // The static branch, whole: the worktree it runs in and then the gate. With
-  // PRR_WORKTREE_REPO set, prloop cuts its own worktree detached at this iteration's commit —
-  // the only way to be sure the files analysed are the files under review, since a branch
-  // checked out by name moves the moment the author pushes again. Its preparation — a fetch
-  // and a setup command, up to ten minutes each — used to finish before any finder started;
-  // inside this branch it runs beside them. Failing to get a worktree skips the gate with the
-  // reason named; it never fails the run, because a missing linter is not a missing review.
-  // The head worktree outlives the static branch when the suggested fixes are to be checked
-  // in it after the verdicts (PRR_FIX_CHECKS); removed right after that check, or by
-  // loop.ts's fatal path if the run dies first (git/worktree.ts keeps the list).
-  const kept: { worktree?: PreparedWorktree } = {};
-  const staticBranch = async (): Promise<StaticResult> => {
-    const skipped = (skippedReason: string): StaticResult => ({
-      facts: [], needsTriage: [], suppressedCount: 0, ranTools: [], skipped: [], staleFiles: [], unresolved: 0, skippedReason,
-    });
-    if (SKIP_STATIC) return skipped("static analysis skipped by config");
-    if (noCode) return skipped("no code in this change");
+/** What the static branch leaves: the gate's result, and the head worktree when it was kept. */
+interface StaticBranch {
+  result: StaticResult;
+  worktree?: PreparedWorktree;
+}
+
+/**
+ * The static branch, whole: the worktree it runs in and then the gate. With
+ * PRR_WORKTREE_REPO set, prloop cuts its own worktree detached at this iteration's commit —
+ * the only way to be sure the files analysed are the files under review, since a branch
+ * checked out by name moves the moment the author pushes again. Its preparation — a fetch
+ * and a setup command, up to ten minutes each — used to finish before any finder started;
+ * inside this branch it runs beside them. Failing to get a worktree skips the gate with the
+ * reason named; it never fails the run, because a missing linter is not a missing review.
+ * The head worktree outlives the static branch when the suggested fixes are to be checked
+ * in it after the verdicts (PRR_FIX_CHECKS): it is handed back, and removed right after that
+ * check, or by loop.ts's fatal path if the run dies first (git/worktree.ts keeps the list).
+ */
+function runStaticBranch(review: Review): Promise<StaticBranch> {
+  const { ctx, host, noCode, timed, stageFailures } = review;
+  const { ref } = host;
+  const branch = async (): Promise<StaticBranch> => {
+    if (SKIP_STATIC) return { result: skippedStatic("static analysis skipped by config") };
+    if (noCode) return { result: skippedStatic("no code in this change") };
     let worktree: PreparedWorktree | undefined;
     // PRR_STATIC_BASELINE: a second worktree at the merge base, where the fact tools run
     // again (gates/baseline.ts). Failing to get one costs the comparison, never the gate.
@@ -391,7 +418,7 @@ export async function runReview(opts: ReviewRunOptions): Promise<ReviewRunResult
         );
         if (isWorktreeFailure(prepared)) {
           log(`[WARN] static: ${prepared.error}`);
-          return skipped(prepared.error);
+          return { result: skippedStatic(prepared.error) };
         }
         worktree = prepared;
         if (STATIC_BASELINE) {
@@ -409,51 +436,56 @@ export async function runReview(opts: ReviewRunOptions): Promise<ReviewRunResult
       }
       const result = await runStaticGate(ctx.files, ctx.fileIndex, ctx.iteration.sourceRefCommit, worktree?.dir, baseWorktree?.dir);
       if (worktree && FIX_CHECKS > 0) {
-        kept.worktree = worktree;
+        const kept = worktree;
         worktree = undefined;
+        return { result, worktree: kept };
       }
-      return result;
+      return { result };
     } finally {
       await worktree?.cleanup();
       await baseWorktree?.cleanup();
     }
   };
-  const [staticResult, finderOut] = await Promise.all([
-    timed("static", staticBranch()).catch((e): StaticResult => {
-      stageFailures.push(`static gate (${e instanceof Error ? e.message : String(e)})`);
-      return { facts: [], needsTriage: [], suppressedCount: 0, ranTools: [], skipped: [], staleFiles: [], unresolved: 0, skippedReason: "crashed" };
-    }),
-    timed("finders", noCode
-      ? Promise.resolve<Awaited<ReturnType<typeof runFinders>>>({ outputs: [], prompt: "", omitted: [], rules: [] })
-      : runFinders(opts.runner, {
-          pr: ctx.pr,
-          files: ctx.files,
-          iterationId: ctx.iteration.id,
-          compareTo: ctx.compareTo,
-          conventions,
-        }, tier.finders)
-    ).catch((e): Awaited<ReturnType<typeof runFinders>> => {
-      const why = `finder stage (${e instanceof Error ? e.message : String(e)})`;
-      stageFailures.push(why);
-      // Nothing read the diff, so nothing about this push is known.
-      unreviewed.push(why);
-      return { outputs: [], prompt: "", omitted: [], rules: [] };
-    }),
-  ]);
+  return timed("static", branch()).catch((e): StaticBranch => {
+    stageFailures.push(`static gate (${e instanceof Error ? e.message : String(e)})`);
+    return { result: skippedStatic("crashed") };
+  });
+}
 
-  if (staticResult.skippedReason) log(`Static analysis: ${staticResult.skippedReason}`);
-  run.saveJson("static.json", staticResult);
+/** The finder fleet over this push; nothing to read, and so nothing asked, when it holds no code. */
+function runFinderFleet(review: Review, conventions: string): Promise<FinderFleet> {
+  const { ctx, opts, noCode, tier, timed, stageFailures, unreviewed } = review;
+  return timed("finders", noCode
+    ? Promise.resolve<FinderFleet>({ outputs: [], prompt: "", omitted: [], rules: [] })
+    : runFinders(opts.runner, {
+        pr: ctx.pr,
+        files: ctx.files,
+        iterationId: ctx.iteration.id,
+        compareTo: ctx.compareTo,
+        conventions,
+      }, tier.finders)
+  ).catch((e): FinderFleet => {
+    const why = `finder stage (${e instanceof Error ? e.message : String(e)})`;
+    stageFailures.push(why);
+    // Nothing read the diff, so nothing about this push is known.
+    unreviewed.push(why);
+    return { outputs: [], prompt: "", omitted: [], rules: [] };
+  });
+}
 
-  // Triage needs only the static result and the skeptic only the findings, so they run side
-  // by side: triage used to start once the last verdict was in. Collected before finalize.
-  const toolPromise = timed("triage", triageAndConvert(opts.runner, staticResult, ctx.fileIndex)).catch(
-    (e): Awaited<ReturnType<typeof triageAndConvert>> => {
+/** Starts triage of the tool findings and returns without waiting for it. */
+function startTriage(review: Review, staticResult: StaticResult): Promise<TriageOutput> {
+  const { ctx, opts, timed, stageFailures } = review;
+  return timed("triage", triageAndConvert(opts.runner, staticResult, ctx.fileIndex)).catch(
+    (e): TriageOutput => {
       stageFailures.push(`triage stage (${e instanceof Error ? e.message : String(e)})`);
       return { findings: [], triaged: 0, dropped: 0, excluded: 0 };
     },
   );
+}
 
-  const { outputs, prompt, omitted, rules } = finderOut;
+function saveFinderArtifacts(run: RunDir, finderOut: FinderFleet): void {
+  const { outputs, prompt } = finderOut;
   // finder-prompt.md stays finder 0's prompt, for tooling that reads that name. Every
   // finder reads the files in its own seeded order, so each one's prompt is saved too:
   // a wrong-line or missed finding from finder 2 cannot be debugged against finder 0's.
@@ -469,25 +501,16 @@ export async function runReview(opts: ReviewRunOptions): Promise<ReviewRunResult
     runSeed: finderOut.seed,
     finders: outputs.map((o) => ({ ...o, raw: undefined, prompt: undefined })),
   });
+}
 
-  banner("Step 3/4: anchor, adversarial verification and verdicts");
-  const candidates = anchorAndDedupe(outputs, ctx.fileIndex);
-
-  // Learnings: findings a human already dismissed (on this PR or a previous one) skip the
-  // skeptic — no verification budget is spent re-litigating a closed decision — and are
-  // suppressed by finalize below. Loaded once; also feeds the config hints in the summary.
-  const storedDismissals = LEARN_FROM_DISMISSALS ? loadDismissals(ref) : [];
-  const dismissedFps = new Set(storedDismissals.map((d) => d.fingerprint));
-  // And findings an earlier run already posted, which it verified then: publish() will not
-  // post them again, so another verdict would change nothing but the bill.
-  const postedFps = await postedRead;
-  const parts = partitionCandidates(candidates.merged, dismissedFps, postedFps);
-  if (parts.knownPosted.length > 0) log(`skeptic: ${parts.knownPosted.length} finding(s) already on the pull request, not verified again`);
-
-  // Adversarial verification. The finder ran in coverage mode and is expected to
-  // over-report; this is the stage that does the killing. A skeptic stage that throws must
-  // degrade to "nothing verified" (recorded as incomplete below), not abort a run that has
-  // already paid for its finder calls.
+/**
+ * Adversarial verification. The finder ran in coverage mode and is expected to
+ * over-report; this is the stage that does the killing. A skeptic stage that throws must
+ * degrade to "nothing verified" (recorded as incomplete), not abort a run that has
+ * already paid for its finder calls.
+ */
+async function verifyCandidates(review: Review, fresh: AnchoredFinding[]): Promise<SkepticOutcome[]> {
+  const { ctx, opts, tier, timed, stageFailures, unreviewed } = review;
   const searchRepo = opts.searchRepo ?? (WORKTREE_REPO || undefined);
   const lookup = {
     files: ctx.files,
@@ -496,10 +519,10 @@ export async function runReview(opts: ReviewRunOptions): Promise<ReviewRunResult
   // Claims a search can settle are settled first (gates/claims.ts): a finding the code
   // contradicts never costs a verifier call, and its refutation carries the line that proves
   // it. A checker that throws settles nothing — every finding goes on to the skeptic.
-  const contradictions = await timed("claims", checkClaims(parts.fresh, ctx.fileIndex, lookup)).catch(() => []);
+  const contradictions = await timed("claims", checkClaims(fresh, ctx.fileIndex, lookup)).catch(() => []);
   const settled = new Set(contradictions.map((c) => c.finding));
-  const toVerify = parts.fresh.filter((f) => !settled.has(f));
-  const outcomes = [
+  const toVerify = fresh.filter((f) => !settled.has(f));
+  return [
     ...(await timed("skeptic", runSkeptic(opts.runner, toVerify, ctx.fileIndex, { lookup, rounds: tier.skepticRounds })).catch(
       (e): SkepticOutcome[] => {
         const why = `skeptic stage (${e instanceof Error ? e.message : String(e)})`;
@@ -512,7 +535,9 @@ export async function runReview(opts: ReviewRunOptions): Promise<ReviewRunResult
     )),
     ...contradictions.map(contradictionOutcome),
   ];
-  const survivors = applyVerdicts(outcomes);
+}
+
+function saveVerdicts(run: RunDir, outcomes: SkepticOutcome[]): void {
   run.saveJson(
     "skeptic.json",
     outcomes.map((o) => ({
@@ -539,10 +564,15 @@ export async function runReview(opts: ReviewRunOptions): Promise<ReviewRunResult
       ...(o.lookupPrompt === undefined ? {} : { lookupPrompt: o.lookupPrompt }),
     })),
   );
+}
 
-  // Tool findings join the code axis after triage. They carry real line numbers, so they
-  // skip anchoring, and a deterministic tool counts as its own corroboration.
-  const toolOut = await toolPromise;
+/**
+ * Tool findings join the code axis after triage. They carry real line numbers, so they
+ * skip anchoring, and a deterministic tool counts as its own corroboration.
+ */
+async function collectTriage(review: Review, triage: Promise<TriageOutput>): Promise<TriageOutput> {
+  const { run, stageFailures } = review;
+  const toolOut = await triage;
   // A triage model that failed or answered unusably deleted every triage-tier finding; the
   // gate returns that as an error rather than throwing, so it lands here, not in the catch.
   if (toolOut.error) stageFailures.push(`triage stage (${toolOut.error})`);
@@ -550,21 +580,17 @@ export async function runReview(opts: ReviewRunOptions): Promise<ReviewRunResult
   // every tool finding is argued with from what it said, not from the count it produced.
   if (toolOut.raw !== undefined) run.save("triage-raw.txt", toolOut.raw);
   run.saveJson("static-findings.json", { ...toolOut, raw: undefined });
+  return toolOut;
+}
 
-  const agg = finalizeCodeAxis({
-    candidates,
-    parts,
-    survivors,
-    refuted: outcomes.filter((o) => o.killed).length,
-    tools: toolOut.findings,
-    dismissed: dismissedFps,
-    posted: postedFps,
-    minSeverity: tier.minSeverity,
-  });
-  // On an incremental run, "lines this push did not touch" are two different things: code an
-  // earlier push of this PR wrote — reviewed then, so a finding there now is one that review
-  // missed — and code from before the PR. The whole PR's diff tells them apart; a read that
-  // fails leaves them undivided, as they were.
+/**
+ * On an incremental run, "lines this push did not touch" are two different things: code an
+ * earlier push of this PR wrote — reviewed then, so a finding there now is one that review
+ * missed — and code from before the PR. The whole PR's diff tells them apart; a read that
+ * fails leaves them undivided, as they were.
+ */
+async function tellMissedFromPreExisting(review: Review, agg: AggregateResult): Promise<void> {
+  const { ctx, wholePr } = review;
   if (ctx.compareTo > 0 && agg.belowBar.some((f) => f.suppressedBy === "pre-existing")) {
     const whole = await wholePr().catch((e) => {
       log(`[WARN] could not read the whole pull request to tell missed findings from pre-existing ones: ${e instanceof Error ? e.message : String(e)}`);
@@ -572,12 +598,22 @@ export async function runReview(opts: ReviewRunOptions): Promise<ReviewRunResult
     });
     if (whole) markEarlierPushes(agg.belowBar, new FileIndex(whole.files));
   }
+}
 
-  // The suggested fixes about to be posted, applied in the worktree and typechecked: one that
-  // breaks the build is dropped, and its finding posted without it. Only fixes that would
-  // actually be posted — a finding already on the PR is not posted again.
-  if (kept.worktree) {
-    const worktreeDir = kept.worktree.dir;
+/**
+ * The suggested fixes about to be posted, applied in the worktree and typechecked: one that
+ * breaks the build is dropped, and its finding posted without it. Only fixes that would
+ * actually be posted — a finding already on the PR is not posted again.
+ */
+async function checkSuggestedFixes(
+  review: Review,
+  agg: AggregateResult,
+  postedFps: ReadonlySet<string>,
+  worktree: PreparedWorktree | undefined,
+): Promise<void> {
+  const { ctx, timed } = review;
+  if (worktree) {
+    const worktreeDir = worktree.dir;
     try {
       const checks = await timed(
         "fix checks",
@@ -596,26 +632,59 @@ export async function runReview(opts: ReviewRunOptions): Promise<ReviewRunResult
         }
       }
     } finally {
-      await kept.worktree.cleanup();
+      await worktree.cleanup();
     }
   }
+}
 
-  // Collect the requirement axis now — everything that could run without it has run.
-  const reqOut = await timed("requirement (after the code axis)", reqPromise);
+/** Collects the requirement axis — everything that could run without it has run. */
+async function collectRequirementAxis(review: Review, requirement: Promise<RequirementOutput>): Promise<RequirementResult> {
+  const { run, timed } = review;
+  const reqOut = await timed("requirement (after the code axis)", requirement);
   const req = reqOut.result;
   if (reqOut.prompt) run.save("requirement-prompt.md", reqOut.prompt);
   if (reqOut.raw) run.save("requirement-raw.txt", reqOut.raw);
   run.saveJson("requirement.json", req);
+  return req;
+}
 
-  // Anchored against THIS push, although the verdicts were reached on the whole PR: an inline
-  // comment is a claim about the lines under review, and one on code an earlier push wrote
-  // was that push's to make. A verdict whose quote lies outside this push stays in the
-  // summary's table, like every other criterion.
-  const reqFindings = toRequirementFindings(req, ctx.fileIndex);
-  // Attach the tracking id ADO needs for each thread to survive future pushes.
-  for (const f of [...agg.inline, ...reqFindings]) {
-    f.changeTrackingId = ctx.changeTrackingIds.get(f.file);
-  }
+/**
+ * Everything that makes this review incomplete, in the order it is reported — the first entry
+ * is the status description's headline (publish/status.ts).
+ *
+ * Assembled BEFORE publishing, because the branch-policy status is decided in there and a
+ * status that says "no blockers" about a run whose finder fleet died is the one artifact
+ * a merge policy can see. publish() appends its own half and hands it back, so the list
+ * the status saw and the list the exit code sees are the same list rather than two
+ * derivations that have to be kept in step by hand.
+ */
+function incompleteReasons(
+  review: Review,
+  req: RequirementResult,
+  finderErrors: Array<{ model: string; error: string }>,
+  outcomes: SkepticOutcome[],
+  omitted: string[],
+): string[] {
+  const { ctx, stageFailures } = review;
+  const incomplete: string[] = [...stageFailures];
+  if (req.error) incomplete.push(`requirement axis (${req.error})`);
+  for (const e of finderErrors) incomplete.push(`finder ${e.model} (${e.error})`);
+  const deadSkeptics = outcomes.reduce(
+    (n, o) => n + (o.verdicts.length > 0 && o.verdicts.every((v) => v.error) ? 1 : 0),
+    0,
+  );
+  if (deadSkeptics > 0) incomplete.push(`${deadSkeptics} findings whose verifier failed`);
+  incomplete.push(...coverageGaps(omitted, ctx.skipped, STRICT_COVERAGE));
+  return incomplete;
+}
+
+/** What the review found, on disk, before anything is posted. */
+function saveReviewArtifacts(
+  review: Review,
+  found: { agg: AggregateResult; req: RequirementResult; reqFindings: AnchoredFinding[] },
+): void {
+  const { ctx, run, started } = review;
+  const { agg, req, reqFindings } = found;
   run.saveJson("requirement-findings.json", reqFindings);
   // Written here, while ctx.files is still in memory: context.json records per-file hunk and
   // changed-line COUNTS, not the lines, so nothing on disk can reconstruct the diff after the
@@ -630,6 +699,121 @@ export async function runReview(opts: ReviewRunOptions): Promise<ReviewRunResult
     degraded: agg.degraded,
     stats: agg.stats,
   });
+}
+
+function savePublishArtifact(run: RunDir, publishResult: PublishResult, tokens: TokenTotals): void {
+  run.saveJson("publish.json", {
+    summaryThreadId: publishResult.summaryThreadId,
+    // Absent on a dry run, which decides nothing — the answer to "did this run move the
+    // resume point" is then "it never got that far", not "no".
+    watermark: publishResult.watermark,
+    posted: publishResult.posted.map((f) => ({ fp: f.fingerprint, file: f.file, line: f.anchor?.startLine })),
+    alreadyPosted: publishResult.alreadyPosted.map((f) => f.fingerprint),
+    failed: publishResult.failed.map((x) => ({ fp: x.finding.fingerprint, error: x.error, status: x.status })),
+    resolved: publishResult.resolved,
+    dismissals: publishResult.dismissals,
+    tokenUsage: tokens,
+  });
+}
+
+export async function runReview(opts: ReviewRunOptions): Promise<ReviewRunResult> {
+  const started = Date.now();
+  const { host } = opts;
+  const { timings, timed } = stageTimer();
+
+  banner("Step 1/4: fetch PR changes");
+  const ctx = await timed("intake", host.intake(opts.compareTo));
+
+  // A merged pull request refuses every write, so a review of one buys nothing and costs
+  // everything: the README's cron loop kept paying for the finders, the skeptic and triage on
+  // PRs that had merged weeks ago, then watched every createThread fail with "the pull
+  // request is completed" and exit 3 — on every tick, for as long as the URL stayed in
+  // prs.txt. That also poisoned the exit-3 signal, which is supposed to mean a stage failed.
+  //
+  // --dry-run still reviews it, and that is the escape hatch rather than a knob: reviewing
+  // historical PRs is exactly what PROPOSAL §12's golden set is built from, and a dry run
+  // already means "compute everything, write nothing".
+  //
+  // The honest cost note: intake has already fetched the PR, its iterations and two blobs
+  // per changed file by the time we get here. What this saves is the model budget, which is
+  // the part that is measured in money. Skipping before the REST spend would need a status
+  // probe of its own on the host, and is a different change.
+  const terminal = host.terminal(ctx.pr);
+  if (terminal && !isDryRun()) {
+    return skipTerminalPr(host, ctx, terminal, started);
+  }
+
+  const review = await openReview(opts, ctx, started, timed);
+  const { run, tier, unreviewed } = review;
+
+  // The two axes run concurrently and blind to each other: neither model sees the other's
+  // output, so "the code is clean" can't excuse a missing requirement, or vice versa.
+  banner("Step 2/4: static analysis, requirement axis and code axis");
+
+  // Started first and collected last: nothing below waits for it until publishing does.
+  const requirement = startRequirementAxis(review);
+  const conventionDocs = await readConventions(review);
+  const conventions = renderConventions(conventionDocs);
+  // Read beside the finders, awaited once there are candidates to compare it with.
+  const postedRead = readPostedFingerprints(host);
+  const [staticBranch, finderOut] = await Promise.all([runStaticBranch(review), runFinderFleet(review, conventions)]);
+  const staticResult = staticBranch.result;
+
+  if (staticResult.skippedReason) log(`Static analysis: ${staticResult.skippedReason}`);
+  run.saveJson("static.json", staticResult);
+
+  // Triage needs only the static result and the skeptic only the findings, so they run side
+  // by side: triage used to start once the last verdict was in. Collected before finalize.
+  const triage = startTriage(review, staticResult);
+
+  const { outputs, omitted, rules } = finderOut;
+  saveFinderArtifacts(run, finderOut);
+
+  banner("Step 3/4: anchor, adversarial verification and verdicts");
+  const candidates = anchorAndDedupe(outputs, ctx.fileIndex);
+
+  // Learnings: findings a human already dismissed (on this PR or a previous one) skip the
+  // skeptic — no verification budget is spent re-litigating a closed decision — and are
+  // suppressed by finalize below. Loaded once; also feeds the config hints in the summary.
+  const storedDismissals = LEARN_FROM_DISMISSALS ? loadDismissals(host.ref) : [];
+  const dismissedFps = new Set(storedDismissals.map((d) => d.fingerprint));
+  // And findings an earlier run already posted, which it verified then: publish() will not
+  // post them again, so another verdict would change nothing but the bill.
+  const postedFps = await postedRead;
+  const parts = partitionCandidates(candidates.merged, dismissedFps, postedFps);
+  if (parts.knownPosted.length > 0) log(`skeptic: ${parts.knownPosted.length} finding(s) already on the pull request, not verified again`);
+
+  const outcomes = await verifyCandidates(review, parts.fresh);
+  const survivors = applyVerdicts(outcomes);
+  saveVerdicts(run, outcomes);
+
+  const toolOut = await collectTriage(review, triage);
+
+  const agg = finalizeCodeAxis({
+    candidates,
+    parts,
+    survivors,
+    refuted: outcomes.filter((o) => o.killed).length,
+    tools: toolOut.findings,
+    dismissed: dismissedFps,
+    posted: postedFps,
+    minSeverity: tier.minSeverity,
+  });
+  await tellMissedFromPreExisting(review, agg);
+  await checkSuggestedFixes(review, agg, postedFps, staticBranch.worktree);
+
+  const req = await collectRequirementAxis(review, requirement);
+
+  // Anchored against THIS push, although the verdicts were reached on the whole PR: an inline
+  // comment is a claim about the lines under review, and one on code an earlier push wrote
+  // was that push's to make. A verdict whose quote lies outside this push stays in the
+  // summary's table, like every other criterion.
+  const reqFindings = toRequirementFindings(req, ctx.fileIndex);
+  // Attach the tracking id ADO needs for each thread to survive future pushes.
+  for (const f of [...agg.inline, ...reqFindings]) {
+    f.changeTrackingId = ctx.changeTrackingIds.get(f.file);
+  }
+  saveReviewArtifacts(review, { agg, req, reqFindings });
   if (SAVE_REPLAY) {
     run.saveJson(
       "replay.json",
@@ -652,20 +836,7 @@ export async function runReview(opts: ReviewRunOptions): Promise<ReviewRunResult
   }
   if (req.error) unreviewed.push(`requirement axis (${req.error})`);
 
-  // Assembled BEFORE publishing, because the branch-policy status is decided in there and a
-  // status that says "no blockers" about a run whose finder fleet died is the one artifact
-  // a merge policy can see. publish() appends its own half and hands it back, so the list
-  // the status saw and the list the exit code sees are the same list rather than two
-  // derivations that have to be kept in step by hand.
-  const incomplete: string[] = [...stageFailures];
-  if (req.error) incomplete.push(`requirement axis (${req.error})`);
-  for (const e of finderErrors) incomplete.push(`finder ${e.model} (${e.error})`);
-  const deadSkeptics = outcomes.reduce(
-    (n, o) => n + (o.verdicts.length > 0 && o.verdicts.every((v) => v.error) ? 1 : 0),
-    0,
-  );
-  if (deadSkeptics > 0) incomplete.push(`${deadSkeptics} findings whose verifier failed`);
-  incomplete.push(...coverageGaps(omitted, ctx.skipped, STRICT_COVERAGE));
+  const incomplete = incompleteReasons(review, req, finderErrors, outcomes, omitted);
 
   const publishResult = await timed("publish", publish(
     host,
@@ -698,18 +869,7 @@ export async function runReview(opts: ReviewRunOptions): Promise<ReviewRunResult
   incomplete.push(...publishResult.gaps);
   const tokens = tokensOf(opts.runner);
   log(`model usage: ${tokens.calls} calls, ${tokens.promptTokens} in / ${tokens.completionTokens} out tokens`);
-  run.saveJson("publish.json", {
-    summaryThreadId: publishResult.summaryThreadId,
-    // Absent on a dry run, which decides nothing — the answer to "did this run move the
-    // resume point" is then "it never got that far", not "no".
-    watermark: publishResult.watermark,
-    posted: publishResult.posted.map((f) => ({ fp: f.fingerprint, file: f.file, line: f.anchor?.startLine })),
-    alreadyPosted: publishResult.alreadyPosted.map((f) => f.fingerprint),
-    failed: publishResult.failed.map((x) => ({ fp: x.finding.fingerprint, error: x.error, status: x.status })),
-    resolved: publishResult.resolved,
-    dismissals: publishResult.dismissals,
-    tokenUsage: tokens,
-  });
+  savePublishArtifact(run, publishResult, tokens);
 
   return { ctx, agg, req, reqFindings, publishResult, runDir: run.dir, durationSec, incomplete, timings };
 }
