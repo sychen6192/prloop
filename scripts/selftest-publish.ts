@@ -14,6 +14,7 @@
 //
 // Its own file, and the server starts before the imports: config reads PRR_ADO_BASE_URL and
 // PRR_ADO_PAT once at import time, and the fake's port only exists at run time.
+import "./selftest/hermetic"; // first: config.ts reads .env as it loads (see the module)
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -45,7 +46,8 @@ try {
   const { publish } = await import("../publish/publish");
   const { BOT_MARKER, SUMMARY_MARKER, findingMarkers, summaryMarkers, iterationMarker, readMarkers } =
     await import("../publish/markers");
-  const { watermarkFor, lastReviewedIteration, collectDismissals } = await import("../publish/lifecycle");
+  const { watermarkFor, lastReviewedIteration } = await import("../publish/resume");
+  const { collectDismissals } = await import("../publish/harvest");
   const { selfIdentityId, resetIdentityCache } = await import("../ado/identity");
   const { isSelfIdentity } = await import("../libs/host");
   const { adoHost } = await import("../ado/host");
@@ -809,7 +811,7 @@ try {
     // The other edge, in the opposite direction. `--since auto` used to read a failed thread
     // fetch as "no prior review found" and silently re-review the whole PR at full model
     // cost — and at logVerbose level, which PRR_QUIET (what a cron sets) silences entirely.
-    const { resolveLastReviewedIteration } = await import("../publish/lifecycle");
+    const { resolveLastReviewedIteration } = await import("../publish/resume");
     setState({ rejectThreadList: 503 });
     let threw = "";
     try {
@@ -1203,7 +1205,7 @@ try {
     // `resolved` was computed on every run and reached nothing a human reads. A PR carrying
     // twelve open prloop comments and one carrying twelve the author had worked through
     // rendered identically.
-    const { tallyThreads } = await import("../publish/lifecycle");
+    const { tallyThreads } = await import("../publish/harvest");
     const BOT = "22222222-3333-4444-5555-666666666666";
     const ours = (id: number, status: string, fp: string, line: number): FakeThread => ({
       id,
@@ -1436,7 +1438,7 @@ try {
     // all: if publishing, the resume point or the lease needed anything from Azure DevOps
     // beyond libs/host.ts, it would fail here and nowhere else.
     const { memoryHost } = await import("./fakes/host");
-    const { resolveLastReviewedIteration } = await import("../publish/lifecycle");
+    const { resolveLastReviewedIteration } = await import("../publish/resume");
     const { claimRunLease, releaseRunLease } = await import("../publish/lease");
     const BOT = "99999999-8888-7777-6666-555555555555";
     const { host: mem, pr } = memoryHost({ ctx, selfId: BOT });

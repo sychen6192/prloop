@@ -37,7 +37,7 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { FATAL_STREAK_LIMIT } from "../libs/batch";
+import { FATAL_STREAK_LIMIT } from "../batch";
 import { normalizePath } from "../libs/fileindex";
 import { parseJsonObject } from "../libs/json";
 import { mulberry32, shuffle } from "../libs/prng";
@@ -454,7 +454,7 @@ function stampOf(iterDir: string): string | undefined {
 }
 
 /**
- * One review, in a child process, for libs/batch.ts's reason: per-run state is module-global
+ * One review, in a child process, for batch.ts's reason: per-run state is module-global
  * in four places. Its output goes to console.log beside the run — a benchmark is hours of
  * review logs, and the one line per run printed here is what a person watching can read.
  */

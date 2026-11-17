@@ -4,14 +4,16 @@ import { MAX_INLINE_COMMENTS, MIN_INLINE_SEVERITY, excludedCategories } from "..
 import { defuseHtmlComments, findingMarkers, summaryMarkers, type SpanMark } from "./markers";
 import { UNKNOWN_FILE_TYPE, detectLanguage } from "../libs/lang";
 import { redactSecrets } from "../libs/redact";
-import type { AnchoredFinding, ReqVerdict, RequirementResult } from "../libs/types";
-import type { AggregateResult } from "../gates/aggregate";
+import type { AnchoredFinding, ReqVerdict, RequirementResult, AggregateResult } from "../libs/types";
 import type { CategoryHint } from "../libs/learnings";
-import type { ThreadTally, WatermarkDecision } from "./lifecycle";
+import type { ThreadTally } from "./harvest";
+import type { WatermarkDecision } from "./resume";
 import type { ReviewContext } from "../libs/context";
 import type { StaticResult } from "../gates/static";
 import { sanitizeToolMessage } from "../prompts/untrusted";
 import { describeTier, type RiskTier } from "../libs/tier";
+import { unmetCriteria } from "../libs/criteria";
+import type { Severity } from "../libs/taxonomy";
 
 const SEVERITY_LABEL: Record<string, string> = {
   critical: "🔴 Critical",
@@ -213,9 +215,7 @@ function renderRequirementSection(req: RequirementResult | undefined, incrementa
     return lines;
   }
 
-  const unmet = req.criteria.filter(
-    (c) => c.verdict === "missing" || c.verdict === "partial" || c.verdict === "misunderstood",
-  );
+  const unmet = unmetCriteria(req);
   // Criteria the axis judged to belong to a different task or PR are not part of this PR's
   // denominator: counting them would restate "5/9 unmet" for work nobody in this PR owed,
   // which is the false accusation the verdict exists to retire. They stay in the table —
@@ -226,10 +226,17 @@ function renderRequirementSection(req: RequirementResult | undefined, incrementa
   // The qualifier appears only when something was actually scoped out; on a PR where every
   // criterion was judged, "all N are implemented" is the stronger and still true claim.
   const of = scoped.length > 0 ? `${wiList} in this PR's scope` : wiList;
+  // "Implemented" is a claim about criteria judged satisfied. One that could not be judged
+  // from the code — or whose evidence quote was not found, which demotes it for exactly this
+  // reason (gates/requirement.ts) — is not unmet, and it is not implemented either. Counting
+  // it said "all 3 are implemented" above a table showing one of them as not verifiable.
+  const unverifiable = req.criteria.filter((c) => c.verdict === "not-verifiable").length;
   lines.push(
-    unmet.length === 0
-      ? `✅ **All ${inScope} acceptance criteria for ${of} are implemented.**`
-      : `⚠️ **${unmet.length}/${inScope} acceptance criteria for ${of} are unmet.**`,
+    unmet.length > 0
+      ? `⚠️ **${unmet.length}/${inScope} acceptance criteria for ${of} are unmet.**`
+      : unverifiable > 0
+        ? `❓ **${inScope - unverifiable}/${inScope} acceptance criteria for ${of} are implemented; ${unverifiable} could not be verified from the code.**`
+        : `✅ **All ${inScope} acceptance criteria for ${of} are implemented.**`,
   );
   if (scoped.length > 0) {
     lines.push(
@@ -324,48 +331,23 @@ function postingClaim(input: SummaryInput, inline: AnchoredFinding[]): string {
   return `${found} (${parts.join(", ")}).`;
 }
 
-export function renderSummary(input: SummaryInput): string {
+/** The code axis's headline: nothing found, nothing above the bar, or the table of what was. */
+function renderCodeCheck(input: SummaryInput, preExisting: number): string[] {
   const { ctx, agg } = input;
-  const lines: string[] = [
-    `## 🔍 prloop automated review`,
-    "",
-  ];
-
-  const scope =
-    ctx.compareTo > 0
-      ? `iteration ${ctx.compareTo} → ${ctx.iteration.id} (incremental)`
-      : `iteration ${ctx.iteration.id} (full PR)`;
-  lines.push(
-    `Scope: ${scope} | ${ctx.files.length} files changed | ${input.durationSec}s`,
-    "",
-  );
-
-  lines.push(...renderThreadStatus(input));
-
-  lines.push(...renderRequirementSection(input.req, ctx.compareTo > 0));
-
+  const lines: string[] = [];
   lines.push("### 🔍 Code check", "");
 
   // The no-comment path is a feature: silence on a clean PR is what makes the noisy runs
   // worth reading. But "no issues found" is a claim about code somebody read, and a change
   // with none in it must not make it.
   const nothingFound = agg.inline.length === 0 && agg.belowBar.length === 0 && agg.degraded.length === 0;
-  const preExisting = agg.belowBar.filter((f) => f.suppressedBy === "pre-existing");
-  const notCommented = agg.belowBar.filter((f) => f.suppressedBy !== "pre-existing");
-  // A laned finding a live thread already carries (publish.ts): no comment from this run, one
-  // from an earlier run, which the reader should not be told does not exist.
-  const already = new Set((input.alreadyPosted ?? []).map((f) => f.fingerprint));
-  const earlier = (f: AnchoredFinding) =>
-    (f.suppressedBy === "pre-existing" || f.suppressedBy === "silenced") && already.has(f.fingerprint)
-      ? " _(commented by an earlier run)_"
-      : "";
   if (nothingFound && ctx.files.length === 0) {
     lines.push("_No code in this change for the code check to review._", "");
   } else if (nothingFound) {
     lines.push("✅ **No issues found.**", "");
   } else if (agg.inline.length === 0) {
     lines.push(
-      preExisting.length > 0
+      preExisting > 0
         ? "✅ **No issues on the changed lines above the reporting threshold.**"
         : "✅ **No issues above the reporting threshold.**",
       "",
@@ -390,14 +372,22 @@ export function renderSummary(input: SummaryInput): string {
     }
     lines.push("");
   }
+  return lines;
+}
 
-  // Findings that earned a comment, on lines the change did not touch: most often code that
-  // was there before it, worth knowing about and not the author's to answer for in this PR. On
-  // an incremental run "the change" is the push, and the lines it left alone are split by who
-  // wrote them (markEarlierPushes): an earlier push of this PR, whose review missed what is
-  // found there now, or nobody in this PR. One an earlier run already commented on was not
-  // missed, whoever wrote the line.
-  const incremental = ctx.compareTo > 0;
+// Findings that earned a comment, on lines the change did not touch: most often code that
+// was there before it, worth knowing about and not the author's to answer for in this PR. On
+// an incremental run "the change" is the push, and the lines it left alone are split by who
+// wrote them (markEarlierPushes): an earlier push of this PR, whose review missed what is
+// found there now, or nobody in this PR. One an earlier run already commented on was not
+// missed, whoever wrote the line.
+function renderLanes(
+  incremental: boolean,
+  preExisting: AnchoredFinding[],
+  already: ReadonlySet<string>,
+  earlier: (f: AnchoredFinding) => string,
+): string[] {
+  const lines: string[] = [];
   const lanes: Array<[string, AnchoredFinding[]]> = [
     [
       "Previously missed (N) - in code an earlier push of this pull request wrote, found only now; no new comments",
@@ -423,7 +413,15 @@ export function renderSummary(input: SummaryInput): string {
     }
     lines.push("", "</details>", "");
   }
+  return lines;
+}
 
+function renderNotCommented(
+  notCommented: AnchoredFinding[],
+  earlier: (f: AnchoredFinding) => string,
+  minSeverity: Severity,
+): string[] {
+  const lines: string[] = [];
   if (notCommented.length > 0) {
     lines.push(detailsOpen(`Other findings, not commented (${notCommented.length})`), "");
     for (const f of notCommented) {
@@ -431,29 +429,36 @@ export function renderSummary(input: SummaryInput): string {
       const overlap = f.overlapping?.length
         ? `; ${f.overlapping.join(", ")} flagged the same lines with a different claim`
         : "";
-      lines.push(`- **${f.severity}** \`${loc}\` — ${f.claim}${earlier(f)}`, `  <sub>${whyNotCommented(f, input.tier?.minSeverity ?? MIN_INLINE_SEVERITY)}${overlap}</sub>`);
+      lines.push(`- **${f.severity}** \`${loc}\` — ${f.claim}${earlier(f)}`, `  <sub>${whyNotCommented(f, minSeverity)}${overlap}</sub>`);
     }
     lines.push("", "</details>", "");
   }
+  return lines;
+}
 
-  // Degraded findings are surfaced rather than dropped, but never posted inline: the whole
-  // point is that we don't guess a line when the quote didn't locate.
-  if (agg.degraded.length > 0) {
+// Degraded findings are surfaced rather than dropped, but never posted inline: the whole
+// point is that we don't guess a line when the quote didn't locate.
+function renderDegraded(degraded: AnchoredFinding[]): string[] {
+  const lines: string[] = [];
+  if (degraded.length > 0) {
     lines.push(
-      detailsOpen(`Findings with no locatable line (${agg.degraded.length}) - not posted, to avoid landing on the wrong line`),
+      detailsOpen(`Findings with no locatable line (${degraded.length}) - not posted, to avoid landing on the wrong line`),
       "",
     );
-    for (const f of agg.degraded) {
+    for (const f of degraded) {
       const why = FAILURE_LABEL[f.anchorFailure ?? ""] ?? f.anchorFailure ?? "unknown reason";
       lines.push(`- **${f.severity}** \`${f.file}\` — ${f.claim}`, `  <sub>${why}</sub>`);
     }
     lines.push("", "</details>", "");
   }
+  return lines;
+}
 
-  // PRR_STATIC_BASELINE: what a fact tool reports at the head and not at the merge base,
-  // outside the lines this change touched — typically a caller it broke. Not inline: the
-  // lines are not this PR's to comment on, and the finding is still the PR author's to fix.
-  const broke = input.staticResult?.broke ?? [];
+// PRR_STATIC_BASELINE: what a fact tool reports at the head and not at the merge base,
+// outside the lines this change touched — typically a caller it broke. Not inline: the
+// lines are not this PR's to comment on, and the finding is still the PR author's to fix.
+function renderBroke(broke: NonNullable<StaticResult["broke"]>): string[] {
+  const lines: string[] = [];
   if (broke.length > 0) {
     const tools = [...new Set(broke.map((b) => b.tool))].join(", ");
     lines.push(
@@ -466,7 +471,13 @@ export function renderSummary(input: SummaryInput): string {
     if (broke.length > BROKE_SHOWN) lines.push(`- … and ${broke.length - BROKE_SHOWN} more, in static.json`);
     lines.push("", "</details>", "");
   }
+  return lines;
+}
 
+/** What the run did and did not cover, one line each, folded away under the findings. */
+function renderRunNotes(input: SummaryInput): string[] {
+  const { ctx, agg } = input;
+  const lines: string[] = [];
   const notes: string[] = [];
   if (input.omittedFiles.length > 0) {
     notes.push(`Diff size limit: ${input.omittedFiles.length} files left out of this analysis: ${input.omittedFiles.slice(0, 10).join(", ")}${input.omittedFiles.length > 10 ? " and more" : ""}`);
@@ -571,6 +582,39 @@ export function renderSummary(input: SummaryInput): string {
     for (const n of notes) lines.push(`- ${n}`);
     lines.push("", "</details>", "");
   }
+  return lines;
+}
+
+export function renderSummary(input: SummaryInput): string {
+  const { ctx, agg } = input;
+  const incremental = ctx.compareTo > 0;
+  const scope = incremental
+    ? `iteration ${ctx.compareTo} → ${ctx.iteration.id} (incremental)`
+    : `iteration ${ctx.iteration.id} (full PR)`;
+  const preExisting = agg.belowBar.filter((f) => f.suppressedBy === "pre-existing");
+  const notCommented = agg.belowBar.filter((f) => f.suppressedBy !== "pre-existing");
+  // A laned finding a live thread already carries (publish.ts): no comment from this run, one
+  // from an earlier run, which the reader should not be told does not exist.
+  const already = new Set((input.alreadyPosted ?? []).map((f) => f.fingerprint));
+  const earlier = (f: AnchoredFinding) =>
+    (f.suppressedBy === "pre-existing" || f.suppressedBy === "silenced") && already.has(f.fingerprint)
+      ? " _(commented by an earlier run)_"
+      : "";
+
+  const lines: string[] = [
+    `## 🔍 prloop automated review`,
+    "",
+    `Scope: ${scope} | ${ctx.files.length} files changed | ${input.durationSec}s`,
+    "",
+    ...renderThreadStatus(input),
+    ...renderRequirementSection(input.req, incremental),
+    ...renderCodeCheck(input, preExisting.length),
+    ...renderLanes(incremental, preExisting, already, earlier),
+    ...renderNotCommented(notCommented, earlier, input.tier?.minSeverity ?? MIN_INLINE_SEVERITY),
+    ...renderDegraded(agg.degraded),
+    ...renderBroke(input.staticResult?.broke ?? []),
+    ...renderRunNotes(input),
+  ];
 
   // The last line of every summary, and load-bearing: publish() and the lease append their
   // markers after it, and markers.ts reads the resume point and the lease from there alone.

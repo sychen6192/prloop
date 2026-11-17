@@ -9,15 +9,18 @@ import {
   sanitizeToolMessage,
   untrustedNotice,
 } from "../../prompts/untrusted";
-import { type Verdict } from "../../gates/skeptic";
-import { baselineKey, checkFixes, environmentFailure, filterToChangedLines, newAtHead, rekeyToolFindings, runStaticGate, toolFingerprint } from "../../gates/static";
+import { filterToChangedLines, runStaticGate, toolFingerprint } from "../../gates/static";
+import { checkFixes } from "../../gates/fixcheck";
+import { baselineKey, newAtHead } from "../../gates/baseline";
+import { environmentFailure, rekeyToolFindings } from "../../gates/toolrun";
 import { buildHunks, diffLines } from "../../libs/diff";
 import { renderSummary } from "../../publish/format";
 import { parseToolOutput } from "../../profiles/parsers";
 import { selectProfiles, filesForProfile, PROFILES } from "../../profiles";
-import { categoryForRule, parseTriageVerdicts, triageAndConvert } from "../../gates/static";
+import { categoryForRule } from "../../profiles/categories";
+import { parseTriageVerdicts, triageAndConvert } from "../../gates/triage";
 import type { ToolFinding } from "../../profiles/types";
-import type { AnchoredFinding, FileDiff } from "../../libs/types";
+import type { AnchoredFinding, FileDiff, Verdict } from "../../libs/types";
 import { buildTriagePrompt } from "../../prompts/triage";
 import { killTree, runCleanups, scrubbedEnv } from "../../libs/shell";
 import { spawn as spawnChild } from "node:child_process";
@@ -476,7 +479,7 @@ section("static triage runs in batches, and one bad batch loses only its own ite
 
 section("tool messages: the no-model path from a source file to a posted comment");
 {
-  // gates/static.ts puts a tool's message straight into a finding's `claim` — the headline of
+  // gates/triage.ts puts a tool's message straight into a finding's `claim` — the headline of
   // a comment prloop signs — and hands the same text to the triage model. Neither had a bound.
   const huge = sanitizeToolMessage("Type 'A' is not assignable. ".repeat(200));
   check("a kilobyte of tsc union mismatch is cut, visibly", huge.endsWith(TRUNCATED_MARKER) && huge.length < TOOL_MESSAGE_MAX_CHARS + 30, String(huge.length));
@@ -850,6 +853,47 @@ section("an interrupted run's cleanups: every one runs, and none holds the exit 
   eq("a cleanup that never settles is cut off at the deadline", hung, "timed out");
   check("...on time", Date.now() - started < 2_000, `${Date.now() - started}ms`);
   check("...and the others beside it still ran", ran.includes("beside a hang"));
+}
+
+section("a workdir that holds none of the changed files is the wrong checkout, not a clean run");
+{
+  // What it replaces: every changed file skipped one at a time as "not in the workdir", and a
+  // run log saying "ran 0 tools" — the same line a clean run logs.
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "prloop-otherrepo-"));
+  try {
+    // Another repository: real files, none of them the ones under review.
+    fs.mkdirSync(path.join(work, "lib"), { recursive: true });
+    fs.writeFileSync(path.join(work, "lib", "unrelated.py"), "print('hi')\n");
+    const app = mkFile("src/app.py", ["import os", "x = 1"], [2]);
+    const util = mkFile("src/util.py", ["def f():", "    return 1"], [2]);
+    const other = await runStaticGate([app, util], new FileIndex([app, util]), "abc123", work);
+    const why = other.skippedReason ?? "";
+    check("a workdir with none of the changed files is skipped, saying so", why.startsWith(`${work} does not contain the code under review`), why || "(not skipped)");
+    check("...naming how many, and which", why.includes("none of the 2 changed files") && why.includes("src/app.py, src/util.py"));
+    check("...as not this repository, since neither file is new", why.includes("not a checkout of this repository's root"));
+    check("...with the fix: PRR_WORKTREE_REPO at a clone of this repository", why.includes("point PRR_WORKTREE_REPO at a clone of this repository"));
+    eq("...and no tool ran", other.ranTools, []);
+
+    // The same file present, with the content under review: not skipped.
+    fs.mkdirSync(path.join(work, "src"), { recursive: true });
+    fs.writeFileSync(path.join(work, "src", "app.py"), `${app.rightLines.join("\n")}\n`);
+    const present = await runStaticGate([app], new FileIndex([app]), "abc123", work);
+    eq("a workdir that has the changed file is not skipped", present.skippedReason, undefined);
+
+    // A deleted file is absent from the head by definition, so its absence is no evidence.
+    const gone: FileDiff = { ...mkFile("src/gone.py", [], []), changeType: "delete", leftLines: ["x = 1"] };
+    const onlyDeleted = await runStaticGate([gone], new FileIndex([gone]), "abc123", work);
+    check("a deleted file missing from the workdir is not evidence of the wrong checkout", !(onlyDeleted.skippedReason ?? "").includes("does not contain"), onlyDeleted.skippedReason ?? "");
+    const withDeleted = await runStaticGate([app, gone], new FileIndex([app, gone]), "abc123", work);
+    eq("...nor beside a changed file that is there", withDeleted.skippedReason, undefined);
+
+    // A change that only adds files: the right repository at an older commit looks the same.
+    const fresh: FileDiff = { ...mkFile("src/brand_new.py", ["x = 1"], [1]), changeType: "add" };
+    const added = await runStaticGate([fresh], new FileIndex([fresh]), "abc123", work);
+    check("a change that only adds files also names the older-commit case, and the commit", (added.skippedReason ?? "").includes("run `git checkout abc123` there"), added.skippedReason ?? "");
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
 }
 
 section("what the tools established: the evidence a tool comment closes on");

@@ -188,7 +188,7 @@ git clone <repo> prloop && cd prloop
 npm ci
 cp .env.example .env
 npm run check                                  # typecheck + offline selftest (count printed by the run)
-npx tsx scripts/doctor.ts '<PR URL>' --smoke   # preflight + one live model call
+npx tsx scripts/doctor.ts '<PR URL>' --smoke   # preflight + one live call per model: finders, skeptic, requirement, triage
 ```
 
 Minimum `.env`:
@@ -206,7 +206,8 @@ PRR_SKEPTIC_MODELS=model-c                 # different family again
 ⚠️ **`.env` never overrides a variable already exported in your shell.** That is deliberate
 (CI injects real values), but it means `HTTPS_PROXY` in `.env` silently does nothing if your
 shell has it. Use the `PRR_`-prefixed names, which always win. Every run now warns about a
-`.env` line a shell export is discarding, and about a `PRR_` name prloop does not read;
+`.env` line a shell export is discarding, about a `PRR_` name prloop does not read, and about
+a key `.env` sets twice (the first line wins — the opposite of a shell sourcing the file);
 `prloop --config` prints every setting with its value and where that value came from.
 
 ## Run
@@ -588,6 +589,7 @@ answer to "why did editing `.env` change nothing".
 | `PRR_QUIET` | — | `1` = drop the verbose log lines |
 | `PRR_RUNS_DIR` | `runs/` | artifacts root |
 | `PRR_SHOW_CONFIG` | — | `1` = print the settings table and exit, same as `--config` (for pipelines) |
+| `PRR_ENV_FILE` | the tool's `.env` | the settings file to read instead (relative to the working directory); `none` = read no file — what every selftest sets, so a local `.env` cannot change the defaults they pin. Shell or pipeline only: a `PRR_ENV_FILE` line inside a `.env` is ignored, with a warning |
 
 **Thinking models** outgrow the default 8192-token budget: a measured finder call on a
 self-hosted `qwen3.6:27b` used 7.8k completion tokens with ~24k characters of reasoning
@@ -645,10 +647,16 @@ applyTo: "**/*.java"
 # Java review rules
 ```
 
-`_base.md` (all languages) carries the 12 code smells from *Refactoring* ch.3 under two
-binding constraints: the repo's own conventions override the baseline, and every smell is a
-judgment call capped at `medium` severity. That cap is the built-in guard against
-over-reporting.
+`_base.md` (all languages) is the review baseline. It reads a change along five axes in
+priority order — correctness, security, performance, architecture, readability, adapted from
+the `code-review-and-quality` skill — and adds six structural checks for what a change does to
+the design around it (Bolted-on Conditional, Near-duplicate Helper, Leaking Feature Logic,
+Relocated Complexity, Silent Fallback, Oversized Growth, each a heading a finding cites) on top
+of the 12 code smells from *Refactoring* ch.3. Two binding constraints cover the checks and the
+smells alike: the repo's own conventions override the baseline, and every one is a judgment
+call capped at `medium` severity. That cap is the built-in guard against over-reporting. Nor
+does it comment on the size of a change or the quality of its PR description — those are left
+to the humans.
 
 The reviewed repository's own convention documents are fetched automatically at the
 iteration's target commit and injected ahead of the rules — that is what makes "conventions
@@ -681,7 +689,16 @@ npx tsx scripts/demo.ts       # render comments from fake data, no ADO or model 
 npx tsx scripts/calibrate.ts  # is it getting better? joins runs/ to the dismissal store
 npx tsx scripts/replay.ts <run dir>  # re-run a saved run after a threshold or code change
 npx tsx scripts/bench.ts run <suite.json> <out dir>  # a public benchmark, reviewed and scored
+npx tsx scripts/equivalence.ts record <dir>   # what this tree renders and sends, byte for byte
 ```
+
+`scripts/equivalence.ts` is for a change that is meant to change nothing — a refactor. The
+selftests assert properties; this records the bytes: the demo's comments and `review.html`,
+the `--config` table, `--help`, and every request the nets send to the fake Azure DevOps and
+the fake model endpoint (each prompt, each thread, each status), sorted and with the three
+things that differ on every run replaced — the fakes' ports, the run id, a throwaway
+repository's commits. `record` it before the change and after, then
+`npx tsx scripts/equivalence.ts compare <before> <after>` names the first line that differs.
 
 `scripts/replay.ts` re-runs everything after the models — anchoring, dedupe, the skeptic's
 saved verdicts, the corroboration and severity gates, the cap — over a run saved with

@@ -20,6 +20,7 @@ npx tsx scripts/calibrate.ts         # dismissal / kill rates from runs/ + dismi
 npx tsx scripts/evaluate.ts          # golden-set recall: which stage lost each known defect
 npx tsx scripts/replay.ts <run dir>  # re-run everything after the models, offline (PRR_SAVE_REPLAY=1 runs)
 npx tsx scripts/bench.ts <import|run|score|compare>  # a public benchmark (AACR, Martian) end to end
+npx tsx scripts/equivalence.ts <record|compare>      # a refactor's proof: same renders, same requests, byte for byte
 ```
 
 Everything is offline-testable; no test needs ADO credentials or a model endpoint. The five
@@ -47,8 +48,14 @@ and closes its server in a `finally`.
   `scripts/selftest.ts` fails on any of them missing. A knob read outside `config.ts` has no
   provenance, no `--config` row and no typo warning, so there are none. What a finding is —
   severities, categories — is not configuration and lives in `libs/taxonomy.ts`.
-- **Every model call goes through `models/runner.ts`** (concurrency, retries, streaming,
-  token accounting). Never call fetch directly for model traffic.
+- **Every model call goes through `models/runner.ts`** (concurrency, retries, token
+  accounting). The adapters that do the talking — `models/openai.ts` over HTTP, streaming
+  included, and `models/opencode.ts` — are built there and nowhere else. Never call fetch
+  directly for model traffic.
+- **Imports point one way.** `libs/` imports only `libs/` and `config.ts`; `gates/` never
+  imports `publish/`, and `publish/` takes types from `gates/` but calls nothing there. What
+  each directory may import is one table in `scripts/selftest-docs.ts`, which fails on an
+  import against it. A new directory needs a row.
 - **The pipeline reaches Azure DevOps only through a `ReviewHost`** (`libs/host.ts`):
   `orchestrator.ts`, `gates/`, `publish/` and the rest of the pipeline import nothing from
   `ado/`. A PR run gets `ado/host.ts`, a local review `git/host.ts`, a test the in-memory
@@ -60,14 +67,15 @@ and closes its server in a `finally`.
 | dir | role |
 | --- | --- |
 | `orchestrator.ts` | the one control flow: intake → gates → publish |
+| `loop.ts`, `batch.ts` | the CLI: one pull request, or a list of them with each review in its own child process |
 | `ado/` | Azure DevOps REST (auth, blobs, threads, work items, conventions), bound to one PR as a `ReviewHost` by `ado/host.ts` |
 | `git/` | a local branch as a `ReviewHost` (intake from a working tree), and the throwaway worktree the static gate runs in |
-| `gates/` | finder, skeptic, requirement, static analysis, aggregation |
+| `gates/` | finder, skeptic, requirement, aggregation and its replay; static analysis as the gate (`static.ts`) plus one module per job: the checkout check, running a tool, the merge-base baseline, the fix check, triage |
 | `anchoring/` | quote → line resolution (the reason this tool exists) |
-| `models/` | runner adapters (OpenAI-compatible HTTP, opencode CLI) + JSON schemas |
+| `models/` | the runner every call goes through, its two adapters (OpenAI-compatible HTTP, opencode CLI) + JSON schemas |
 | `prompts/` | every prompt, one file per stage |
 | `rules/` | reviewer rules as markdown with `applyTo` globs |
-| `publish/` | comment rendering, the hidden marker protocol, dedup (fingerprint + position), lifecycle |
+| `publish/` | comment rendering, the hidden marker protocol, dedup (fingerprint + position), and the three things read back from a PR's threads: the resume point, stale threads, what people did with the comments |
 | `libs/` | diff, payload budgeting, rules loading, proxy/TLS, CLI grammar, types, and the ReviewContext and ReviewHost contracts (SSOT) |
 | `examples/` | Azure Pipelines YAML to start from: build validation, and a scheduled sweep with `--active` |
 | `scripts/` | selftests (+ `fakes/`, and `selftest/`: one module per area plus the shared harness), doctor/probe/tlsfix diagnostics, local-review, evaluate/calibrate/replay/bench |

@@ -312,7 +312,7 @@ export function createRunDir(ref: PrRef, iterationId: number): RunDir {
 /**
  * The result.json a child run left behind, found by walking the PR's own directory.
  *
- * `--batch` spawns one child per pull request (libs/batch.ts) and needs to say what each one
+ * `--batch` spawns one child per pull request (batch.ts) and needs to say what each one
  * did. The exit code alone cannot: 0 covers both "clean" and "the PR had already merged", and
  * 3 names no stage. The child knows, and wrote it down — but into one of three directories
  * whose names the parent cannot predict (iter-<n>-<timestamp>, skipped, fatal).

@@ -28,8 +28,7 @@ import {
 } from "../config";
 import { log, logVerbose, startHeartbeat } from "../libs/log";
 import { inlineSchema } from "./schemas";
-import type { ModelFailure } from "./runner";
-import type { ChatRequest, ChatResponse, ModelRunner } from "../libs/types";
+import type { ChatRequest, ChatResponse, ModelRunner, ModelFailure } from "../libs/types";
 
 export interface Acc {
   text: string;

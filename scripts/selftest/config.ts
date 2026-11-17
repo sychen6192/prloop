@@ -10,7 +10,6 @@ import {
   openRunDir,
   recordCall,
 } from "../../libs/artifacts";
-import { matchesReviewedContent } from "../../gates/static";
 import { parseToolOutput } from "../../profiles/parsers";
 import type { ToolSpec } from "../../profiles/types";
 import type { FileDiff } from "../../libs/types";
@@ -18,6 +17,7 @@ import { load } from "../../libs/tls";
 import { coverageGaps } from "../../orchestrator";
 import { calibrate } from "../calibrate";
 import {
+  DOTENV_PATH,
   KNOWN_KEYS,
   declare,
   PRLOOP_ROOT,
@@ -43,7 +43,7 @@ import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import { run } from "../../libs/shell";
 import { selectForPruning } from "../../libs/artifacts";
-import { bucketWorkdirFile, classifyWorkdirContent, classifyWorkdirFile } from "../../gates/static";
+import { matchesReviewedContent, bucketWorkdirFile, classifyWorkdirContent, classifyWorkdirFile } from "../../gates/workdir";
 import { AdoError, AdoTooLargeError, diagnose, exceedsMaxBytes } from "../../ado/client";
 import { AUTH_SCOPE_HINT, azOnPath } from "../../ado/auth";
 import { isFileMissing } from "../../ado/conventions";
@@ -138,6 +138,19 @@ section("config: .env parsing (the two bugs that made a correct line configure t
   check("a line with no key is skipped", parsed.size === 6, `${parsed.size} keys`);
 }
 {
+  // A shell sourcing the file keeps the LAST line; prloop keeps the first. A value appended at
+  // the bottom to override one higher up looked applied and was not, so the losers are kept.
+  const duplicates = new Map<string, string[]>();
+  const parsed = parseDotEnv(
+    ["PRR_LLM_MAX_TOKENS=16384", "PRR_QUIET=1", "PRR_LLM_MAX_TOKENS=32768", "export PRR_LLM_MAX_TOKENS=99"].join("\n"),
+    duplicates,
+  );
+  eq("a key set three times: the first line still wins", parsed.get("PRR_LLM_MAX_TOKENS"), "16384");
+  eq("...and every later value it beat is recorded, in file order", duplicates.get("PRR_LLM_MAX_TOKENS"), ["32768", "99"]);
+  check("a key set once is no duplicate", !duplicates.has("PRR_QUIET"));
+  eq("without the map, parsing is unchanged", parseDotEnv("A=1\nA=2").get("A"), "1");
+}
+{
   // Precedence is unchanged and load-bearing: CI exports the real values and must win.
   const env: NodeJS.ProcessEnv = { PRR_QUIET: "1" };
   applyDotEnv(new Map([["PRR_QUIET", "0"], ["PRR_MAX_EXTRAS", "9"]]), env);
@@ -213,6 +226,79 @@ section("config: startup warnings and the --config table");
   const table = renderConfigTable();
   check("the table names the knob that started all this", /PRR_LLM_MAX_TOKENS\s+8192\s+default/.test(table));
   check("...and every other one", KNOWN_KEYS.every((k) => table.includes(k.name)));
+}
+
+section("config: PRR_ENV_FILE picks the file, and none reads none");
+{
+  // Every selftest entry point imports scripts/selftest/hermetic.ts first, so this process
+  // read no .env at all: a developer's own file cannot move the defaults these tests pin.
+  eq("the selftests read no .env (hermetic.ts)", DOTENV_PATH, undefined);
+  check("the --config table says no file was read", renderConfigTable().includes("none read (PRR_ENV_FILE=none)"));
+  eq("...and so does the run's config.json", configSnapshot().dotenv, null);
+
+  // That only holds while hermetic.ts is each entry point's FIRST import: ESM evaluates imports
+  // in the order they are written, and config.ts reads the file as it initialises. The entry
+  // points are the ones `npm run selftest` runs.
+  const pkg = JSON.parse(fs.readFileSync(path.join(PRLOOP_ROOT, "package.json"), "utf8")) as { scripts?: Record<string, string> };
+  const entries = [...(pkg.scripts?.["selftest"] ?? "").matchAll(/tsx (scripts\/[\w-]+\.ts)/g)].map((m) => m[1]!);
+  check("npm run selftest names its entry points", entries.length >= 8, entries.join(", "));
+  eq(
+    "...and each one imports selftest/hermetic before anything else",
+    entries.filter((rel) => {
+      const first = fs.readFileSync(path.join(PRLOOP_ROOT, rel), "utf8").split("\n").find((l) => /^import\b/.test(l)) ?? "";
+      return !first.startsWith('import "./selftest/hermetic";');
+    }),
+    [],
+  );
+
+  // A real process, pointed at a file of its own: the file is read, a key set twice says
+  // which line won, a secret stays redacted in that warning, and a PRR_ENV_FILE inside the file
+  // is not obeyed (the file was already chosen; a batch's children would read another one).
+  const tsxCli = path.join(PRLOOP_ROOT, "node_modules", "tsx", "dist", "cli.mjs");
+  if (!fs.existsSync(tsxCli)) {
+    skip("PRR_ENV_FILE in a real process", "no installed tsx CLI found to run loop.ts with");
+  } else {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "prr-envfile-"));
+    try {
+      const file = path.join(dir, "staging.env");
+      fs.writeFileSync(
+        file,
+        [
+          "PRR_LLM_MAX_TOKENS=1234",
+          "PRR_ADO_PAT=ghp_firsttokenthatmustnotprint0",
+          "PRR_LLM_MAX_TOKENS=5678",
+          "PRR_ADO_PAT=ghp_secondtokenthatmustnotprint",
+          "PRR_ENV_FILE=/somewhere/else.env",
+        ].join("\n"),
+      );
+      const env: NodeJS.ProcessEnv = { ...process.env, PRR_ENV_FILE: file, PRR_QUIET: "1" };
+      delete env["PRR_LLM_MAX_TOKENS"];
+      delete env["PRR_ADO_PAT"];
+      const r = spawnSync(process.execPath, [tsxCli, path.join(PRLOOP_ROOT, "loop.ts"), "--config"], { encoding: "utf8", env, timeout: 60_000 });
+      const out = r.stdout ?? "";
+      eq("--config with PRR_ENV_FILE exits 0", r.status, 0);
+      check("the table names the file it read", out.includes(`.env: ${file}`), out.slice(0, 300));
+      check("...and the first line's value is in force, from that file", /PRR_LLM_MAX_TOKENS\s+1234\s+\.env/.test(out));
+      check(
+        "a key set twice is a warning naming both values",
+        out.includes('PRR_LLM_MAX_TOKENS is set 2 times in staging.env: prloop reads the first line\'s "1234", and the later "5678" is ignored'),
+      );
+      check("...with the fix: one line", out.includes("keep one PRR_LLM_MAX_TOKENS line in staging.env"));
+      check("a secret set twice is warned about too", out.includes("PRR_ADO_PAT is set 2 times in staging.env"));
+      check("...without printing either value", !out.includes("ghp_firsttokenthatmustnotprint0") && !out.includes("ghp_secondtokenthatmustnotprint"));
+      check("PRR_ENV_FILE inside the file is ignored, and says so", out.includes("PRR_ENV_FILE=/somewhere/else.env in staging.env is ignored"));
+
+      const missing = spawnSync(process.execPath, [tsxCli, path.join(PRLOOP_ROOT, "loop.ts"), "--config"], {
+        encoding: "utf8",
+        env: { ...process.env, PRR_ENV_FILE: path.join(dir, "no-such.env") },
+        timeout: 60_000,
+      });
+      eq("a PRR_ENV_FILE that does not exist is fatal, not a run on defaults", missing.status, 1);
+      check("...naming the setting", (missing.stderr ?? "").includes("FATAL: PRR_ENV_FILE=") && (missing.stderr ?? "").includes("cannot be read (ENOENT)"));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
 }
 
 section("config SSOT: registry, readers, .env.example and the README settings table");

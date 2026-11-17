@@ -14,35 +14,7 @@ import { anchorFinding } from "../anchoring/locate";
 import { normalizePath, type FileIndex } from "../libs/fileindex";
 import { log } from "../libs/log";
 import { suppressionMarker } from "../libs/suppression";
-import type { Anchor, AnchoredFinding, FileDiff, RawFinding } from "../libs/types";
-import type { FinderOutput } from "./finder";
-
-export interface AggregateResult {
-  // Findings that anchored cleanly and passed the severity/cap filters — these get inline threads.
-  inline: AnchoredFinding[];
-  // Anchored but filtered out by severity or the comment cap; listed in the summary.
-  belowBar: AnchoredFinding[];
-  // Could not be anchored. Reported in the summary with the reason, never guessed inline.
-  degraded: AnchoredFinding[];
-  stats: {
-    raw: number;
-    afterDedupe: number;
-    anchored: number;
-    // Findings left after adversarial verification AND tool-finding merges — can exceed
-    // `anchored` when static analysis contributed findings, so `anchored - survived` is
-    // NOT the refutation count; use `refuted`.
-    survived: number;
-    // Findings the skeptic majority refuted (set by the orchestrator, which owns the
-    // skeptic outcomes; 0 when verification didn't run).
-    refuted: number;
-    inline: number;
-    byFailure: Record<string, number>;
-    // Dropped before anchoring because their category is in PRR_EXCLUDE_CATEGORIES.
-    excluded: number;
-    // Suppressed because they match a finding a human previously dismissed.
-    dismissed: number;
-  };
-}
+import type { Anchor, AnchoredFinding, FileDiff, RawFinding, FinderOutput, AggregateResult } from "../libs/types";
 
 // `f.file` is canonical here: anchorAndDedupe re-keys onto the resolved FileDiff.path
 // (or normalizePath for findings that failed to resolve) before fingerprinting, so the
@@ -375,6 +347,42 @@ function laneOf(f: AnchoredFinding): "silenced" | "pre-existing" | undefined {
   return undefined;
 }
 
+/** The code axis of a run that reviewed nothing: no findings, every count zero. */
+export function emptyAggregate(): AggregateResult {
+  return {
+    inline: [],
+    belowBar: [],
+    degraded: [],
+    stats: { raw: 0, afterDedupe: 0, anchored: 0, survived: 0, refuted: 0, inline: 0, byFailure: {}, excluded: 0, dismissed: 0 },
+  };
+}
+
+/** The anchored candidates, split by what is already known about each one. */
+export interface CandidateParts {
+  // Never seen before: what the verifier is asked about.
+  fresh: AnchoredFinding[];
+  // A human dismissed it, on this pull request or an earlier one. No verification budget is
+  // spent re-litigating a closed decision, and finalize suppresses it — in the summary, where
+  // it stays visible.
+  knownDismissed: AnchoredFinding[];
+  // An earlier run posted it, and verified it then. publish() will not post it again, so
+  // another verdict would change nothing but the bill.
+  knownPosted: AnchoredFinding[];
+}
+
+/** By fingerprint. A dismissal outranks a posting: a finding that is both is a dismissed one. */
+export function partitionCandidates(
+  merged: readonly AnchoredFinding[],
+  dismissed: ReadonlySet<string>,
+  posted: ReadonlySet<string>,
+): CandidateParts {
+  return {
+    fresh: merged.filter((f) => !dismissed.has(f.fingerprint) && !posted.has(f.fingerprint)),
+    knownDismissed: merged.filter((f) => dismissed.has(f.fingerprint)),
+    knownPosted: merged.filter((f) => !dismissed.has(f.fingerprint) && posted.has(f.fingerprint)),
+  };
+}
+
 /**
  * Phase 2: decide what actually gets published.
  *
@@ -500,4 +508,36 @@ export function finalize(
       dismissed: previouslyDismissed.length,
     },
   };
+}
+
+/**
+ * Everything after the verdicts, for a live run and for a replay of one. gates/replay.ts used
+ * to wire these same pieces together a second time, kept in step with the orchestrator by hand
+ * and by one end-to-end assertion.
+ *
+ * The findings already known re-enter here, so finalize can route them into the summary with
+ * their reason: a suppressed finding stays visible, it never vanishes. Tool findings join after
+ * triage. They carry real line numbers, so they skipped anchoring, and a deterministic tool
+ * counts as its own corroboration.
+ */
+export function finalizeCodeAxis(input: {
+  candidates: AnchoredCandidates;
+  parts: CandidateParts;
+  /** What the verdicts left of `parts.fresh` (gates/skeptic.ts applyVerdicts). */
+  survivors: AnchoredFinding[];
+  /** How many findings the verifiers refuted. */
+  refuted: number;
+  tools: AnchoredFinding[];
+  dismissed: Set<string>;
+  posted: ReadonlySet<string>;
+  minSeverity: Severity;
+}): AggregateResult {
+  return finalize(
+    input.candidates,
+    mergeToolFindings([...input.survivors, ...input.parts.knownDismissed, ...input.parts.knownPosted], input.tools),
+    input.dismissed,
+    input.refuted,
+    input.minSeverity,
+    input.posted,
+  );
 }

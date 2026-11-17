@@ -5,7 +5,7 @@ import { detectLanguage, fileKind, isNoiseFile, isReviewable } from "../../libs/
 import { buildDiffPayload, buildDiffPayloads } from "../../libs/payload";
 import { loadRules, renderRules, ruleHeadings, selectRules } from "../../libs/rules";
 import { fingerprint } from "../../gates/aggregate";
-import type { AnchoredFinding, ChatRequest, FileDiff } from "../../libs/types";
+import type { AnchoredFinding, ChatRequest, FileDiff, FinderOutput } from "../../libs/types";
 import {
   BASE_SMELLS,
   checkFinding,
@@ -254,6 +254,17 @@ section("coverage: files the finder never saw make the review incomplete");
   check("finder-context omission names the count and the knob",
     gaps[0]!.startsWith("2 files omitted from the finder context") && gaps[0]!.includes("PRR_MAX_DIFF_CHARS"));
   eq("intake skips count only too-large files, never binaries or lockfiles", gaps[1], "1 files skipped by intake as too large");
+  // The reason is the status headline. It named PRR_MAX_DIFF_CHARS whichever ceiling had cut
+  // the diff, so an operator bound by the model's context window raised the wrong setting.
+  eq(
+    "a diff cut by the context window names that, not the character ceiling",
+    coverageGaps(["/a.ts"], [], true, new Set(["tokens" as const]))[0],
+    "1 files omitted from the finder context (diff over the model's context window, PRR_CONTEXT_TOKENS)",
+  );
+  check(
+    "a fleet bound both ways names both",
+    coverageGaps(["/a.ts"], [], true, new Set(["chars" as const, "tokens" as const]))[0]!.includes("PRR_MAX_DIFF_CHARS or the model's context window"),
+  );
   eq("nothing unread -> no gap", coverageGaps([], [{ path: "/logo.png", reason: "binary" }], true), []);
   eq("PRR_STRICT_COVERAGE=0 reports none", coverageGaps(["/a.ts"], skipped, false), []);
 }
@@ -361,6 +372,15 @@ section("finder citations: a cite must name a smell or a loaded rule heading");
   eq("...but stays on the finding for the artifacts", unknown?.cites, "SOLID");
   eq("with only the smells known, a rule heading is not enough", mk("Self-invocation", new Set(BASE_SMELLS.map(normalizeCite)))?.severity, "low");
   eq("the default known set is the smells", mk("Middle Man")?.severity, "medium");
+
+  // _base.md's structural checks are citable because they are headings; the five axes are
+  // deliberately not, or "Readability" alone would buy a maintainability finding medium.
+  const structural = ["Bolted-on Conditional", "Near-duplicate Helper", "Leaking Feature Logic", "Relocated Complexity", "Silent Fallback", "Oversized Growth"];
+  const baseHeads = ruleHeadings(base.body);
+  eq("_base.md's six structural checks are headings", structural.filter((h) => !baseHeads.includes(h)), []);
+  check("...so a finding can cite each one wherever _base.md loads", structural.every((h) => citeIsKnown(h, known)));
+  check("an axis named alone is no citation", ["Correctness", "Security", "Performance", "Architecture", "Readability"].every((a) => !citeIsKnown(a, known)));
+  eq("a cited structural check is capped at medium, as a smell is", mk("Silent Fallback", known)?.severity, "medium");
 }
 
 section("seeded PRNG (libs/prng.ts)");
@@ -840,7 +860,7 @@ section("chunked finder output: three requests are still one opinion");
   // consensus warning counts distinct models, and the orchestrator compares its failure
   // count against outputs.length. Three chunks reported as three outputs would have claimed
   // three finders where one was configured.
-  const part = (over: Partial<import("../../gates/finder").FinderOutput> = {}) => ({
+  const part = (over: Partial<FinderOutput> = {}) => ({
     model: "qwen3-coder",
     findings: [],
     rejected: 0,

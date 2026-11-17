@@ -26,11 +26,11 @@ import {
 import { FINDING_CATEGORIES } from "./libs/taxonomy";
 import { parsePrUrl } from "./ado/client";
 import { adoHost } from "./ado/host";
-import { unmetCriteria } from "./gates/requirement";
+import { unmetCriteria } from "./libs/criteria";
 import { claimRunLease, releaseRunLease, runId, type LeaseHandle } from "./publish/lease";
-import { resolveLastReviewedIteration } from "./publish/lifecycle";
+import { resolveLastReviewedIteration } from "./publish/resume";
 import { buildResultSummary, createFatalRunDir, createSkipDir, currentRunDir, openRunDir, runsDirWarning } from "./libs/artifacts";
-import { BATCH_CHILD_ENV, batchExitCode, forwardedArgs, parseRepoOverrides, readBatchList, renderBatchReport, runBatch } from "./libs/batch";
+import { BATCH_CHILD_ENV, batchExitCode, forwardedArgs, parseRepoOverrides, readBatchList, renderBatchReport, runBatch } from "./batch";
 import { discoverActivePrs, parseScopeUrl } from "./ado/discover";
 import { parseArgs } from "./libs/cli";
 import { runStamp } from "./libs/stamp";
@@ -135,7 +135,7 @@ async function main() {
   if (cli.error) die(cli.error);
 
   // Before anything that needs a PR: a batch reviews a list of them, one child process each,
-  // and this process only tallies the results (libs/batch.ts says why a child rather than a
+  // and this process only tallies the results (batch.ts says why a child rather than a
   // loop in here). The whole file is validated first, so a typo on line 40 of a 60-line list
   // surfaces now rather than two hours in.
   // Once, in the process that owns the job: a batch's children inherit a marker instead of

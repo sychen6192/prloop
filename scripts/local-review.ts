@@ -21,11 +21,11 @@ import { newRunSeed, seedFor } from "../libs/prng";
 import { loadRules, renderRules, ruleHeadings, selectRules } from "../libs/rules";
 import { parseJsonObject } from "../libs/json";
 import { renderSummary } from "../publish/format";
-import type { FinderOutput } from "../gates/finder";
-import type { RawFinding } from "../libs/types";
+import type { RawFinding, FinderOutput } from "../libs/types";
 import { createRunner } from "../models/runner";
 import { exitCodeFor, runReview } from "../orchestrator";
-import { run } from "../libs/shell";
+import { cleanupAllWorktrees } from "../git/worktree";
+import { onInterrupt, run } from "../libs/shell";
 
 function usage(): never {
   console.error(`Usage:
@@ -51,16 +51,14 @@ async function main() {
   const [mode, repo, base, head, arg5, arg6] = argv;
   if (!mode || !repo || !base || !head) usage();
 
-  const ctx = await buildLocalReviewContext({ repo, base, head });
-  if (ctx.files.length === 0 && mode !== "review") {
-    console.error("No changes to review");
-    process.exit(1);
-  }
-
   if (mode === "review") {
     // A dry run by construction: there is no pull request to write to, and the run
     // directory is the review.
     process.env["PRR_DRY_RUN"] = "1";
+    // With PRR_WORKTREE_REPO set the static gate cuts a worktree, as it does for a pull
+    // request. loop.ts removes those on Ctrl-C and on a crash; this entry point did neither,
+    // so an interrupted local review left one behind every time.
+    onInterrupt(cleanupAllWorktrees);
     const criteria = criteriaFile ? fs.readFileSync(criteriaFile, "utf8") : undefined;
     // A skeptic's second reading may `git grep` the repository at the head commit — except in
     // a partial clone (scripts/bench.ts makes treeless ones), where searching every file would
@@ -83,6 +81,14 @@ async function main() {
     if (result.incomplete.length > 0) console.log(`Incomplete: ${result.incomplete.join("; ")}`);
     console.log(`\nThe whole run, on one screen: ${result.runDir}/review.html`);
     process.exit(exitCodeFor(result));
+  }
+
+  // Read here, after `review` has returned: that mode reads the branch through its host, and
+  // an intake of its own before it was the same diff computed twice.
+  const ctx = await buildLocalReviewContext({ repo, base, head });
+  if (ctx.files.length === 0) {
+    console.error("No changes to review");
+    process.exit(1);
   }
 
   if (mode === "prompt") {
@@ -153,7 +159,9 @@ async function main() {
   );
 }
 
-main().catch((e) => {
+main().catch(async (e) => {
   console.error(`FATAL: ${e instanceof Error ? e.message : String(e)}`);
+  // The worktree a crashed review left standing, as loop.ts's fatal path removes it.
+  await cleanupAllWorktrees();
   process.exit(1);
 });

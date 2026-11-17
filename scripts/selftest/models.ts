@@ -3,7 +3,8 @@
 // (selftest-runner.ts).
 import type { ChatRequest } from "../../libs/types";
 import { Semaphore } from "../../libs/limit";
-import { badCompletion, describeBadCompletion, isTransient } from "../../models/runner";
+import { isTransient } from "../../models/runner";
+import { badCompletion, describeBadCompletion } from "../../models/openai";
 import { explainSpawnError, planSpawn, planKill, killTree } from "../../libs/shell";
 import { spawn as spawnChild } from "node:child_process";
 import {

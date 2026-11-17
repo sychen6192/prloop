@@ -2,7 +2,7 @@
 // the prompt, and the batched dispute pass.
 import { FileIndex } from "../../libs/fileindex";
 import { htmlToText } from "../../libs/html";
-import { renderConventions } from "../../libs/rules";
+import { renderConventions } from "../../libs/conventions";
 import { log } from "../../libs/log";
 import { renderSummary } from "../../publish/format";
 import { buildRequirementPrompt } from "../../prompts/requirement";
@@ -13,12 +13,12 @@ import {
   demoteUnseenMissing,
   resolveJudgments,
   toRequirementFindings,
-  unmetCriteria,
   verifySatisfiedEvidence,
+  runRequirementGate,
 } from "../../gates/requirement";
 import { REQUIREMENT_SYSTEM } from "../../prompts/requirement";
 import { buildReqDisputePrompt } from "../../prompts/skeptic";
-import { extractCriteria, splitCriteria } from "../../libs/criteria";
+import { extractCriteria, splitCriteria, unmetCriteria } from "../../libs/criteria";
 import type { CriterionCheck, ReqVerdict, RequirementResult, WorkItem } from "../../libs/types";
 import * as path from "node:path";
 import { run } from "../../libs/shell";
@@ -191,6 +191,51 @@ section("requirement axis: a satisfied verdict must anchor its evidence");
   eq("a quote in a file outside the change demotes", cs[3]!.verdict, "not-verifiable");
   eq("other verdicts are not touched", cs[4]!.verdict, "missing");
   eq("...nor their notes", cs[4]!.note, "no audit call");
+
+  // The prompt's quoting rule, held to what anchoring does with a rewritten line. Each side
+  // is searched on its own, so a quote stitched from a removed line and its replacement — with
+  // or without the diff's markers — is in neither and demotes. The removed line alone does
+  // locate (anchoring retries the other side), which is what a criterion met by deleting code
+  // needs, and why the prompt allows it for that case only.
+  const rewritten = mkFile("/src/audit.ts", ["export function write(e) {", "  auditLog.append(e);", "}"], [2]);
+  rewritten.leftLines = ["export function write(e) {", "  legacyWriter.push(e);", "}"];
+  const quoted = [
+    mk({ quote: "  auditLog.append(e);", file: "/src/audit.ts" }),
+    mk({ quote: "  legacyWriter.push(e);\n  auditLog.append(e);", file: "/src/audit.ts" }),
+    mk({ quote: "-  legacyWriter.push(e);\n+  auditLog.append(e);", file: "/src/audit.ts" }),
+    mk({ quote: "  legacyWriter.push(e);", file: "/src/audit.ts" }),
+  ];
+  eq("of four quotes for a rewritten line, the two stitched ones demote", verifySatisfiedEvidence(quoted, new FileIndex([rewritten])), 2);
+  eq("...its new version alone is evidence", quoted[0]!.verdict, "satisfied");
+  eq("...the removed and added lines stitched together are not", quoted[1]!.verdict, "not-verifiable");
+  eq("...nor the pair copied with the diff's markers", quoted[2]!.verdict, "not-verifiable");
+  eq("...and the removed line alone still locates, for a criterion met by deleting code", quoted[3]!.verdict, "satisfied");
+}
+
+section("requirement axis: an answer in the wrong shape is a failed axis, not a table of \"not verifiable\"");
+{
+  // libs/json.ts arrayField says callers treat a missing array as an error. This axis read it
+  // as an empty list: every criterion unjudged, so every one "not-verifiable", no error, exit 0
+  // and a green status — from a model that never answered the question it was asked.
+  const file = mkFile("/src/a.ts", ["const a = 1;"], [1]);
+  const item: WorkItem = {
+    id: 7, title: "t", type: "Task", state: "Active", description: "",
+    acceptanceCriteria: "- does a thing", specSource: "acceptance-criteria", url: "",
+  };
+  const answered = (text: string) =>
+    runRequirementGate({
+      pr: { title: "t", description: "", sourceBranch: "s", targetBranch: "m", createdBy: "a", status: "active" },
+      diff: async () => ({ files: [file], fileIndex: new FileIndex([file]) }),
+      runner: { chat: async (r) => ({ text, model: r.model }) },
+      requirements: async () => ({ items: [item], inheritedFrom: [] }),
+    });
+  const wrongShape = await answered('{"verdicts": [{"criterionId": "7-AC1", "verdict": "satisfied"}]}');
+  eq("verdicts under another key are not an answer", wrongShape.result.error, "response has no criteria array");
+  eq("...and no criterion is reported as judged", wrongShape.result.criteria, []);
+  check("...with the raw answer kept, to argue with", (wrongShape.raw ?? "").includes("verdicts"));
+  const emptyList = await answered('{"criteria": [], "extras": []}');
+  eq("an empty criteria array is an answer, and the axis did run", emptyList.result.error, undefined);
+  eq("...its criteria unjudged, each one not-verifiable", emptyList.result.criteria.map((c) => c.verdict), ["not-verifiable"]);
 }
 
 section("requirement axis: \"missing\" is only a finding about a diff read in full");
@@ -270,6 +315,27 @@ section("requirement scope: a criterion this PR never owed is not a failure");
     finderErrors: [], omittedFiles: [], appliedRules: [], durationSec: 1, runDir: "",
   });
   check("nothing scoped out keeps the stronger claim", clean.includes("All 2 acceptance criteria for #12043 are implemented"));
+  // A criterion that could not be judged is not unmet, and not implemented either. The
+  // headline counted it: "All 2 ... are implemented" above a table showing one as not
+  // verifiable — on exactly the runs where a satisfied verdict's quote was not found.
+  const unsure = renderSummary({
+    ctx: summaryCtx,
+    agg: { inline: [], belowBar: [], degraded: [], stats: { raw: 0, afterDedupe: 0, anchored: 0, survived: 0, refuted: 0, inline: 0, byFailure: {}, excluded: 0, dismissed: 0 } },
+    req: { ...req, criteria: [mk("satisfied", "a"), mk("not-verifiable", "b")] },
+    finderErrors: [], omittedFiles: [], appliedRules: [], durationSec: 1, runDir: "",
+  });
+  check(
+    "a criterion that could not be verified is not counted as implemented",
+    unsure.includes("1/2 acceptance criteria for #12043 are implemented; 1 could not be verified from the code") && !unsure.includes("All 2"),
+    unsure.slice(0, 400),
+  );
+  const unmetAndUnsure = renderSummary({
+    ctx: summaryCtx,
+    agg: { inline: [], belowBar: [], degraded: [], stats: { raw: 0, afterDedupe: 0, anchored: 0, survived: 0, refuted: 0, inline: 0, byFailure: {}, excluded: 0, dismissed: 0 } },
+    req: { ...req, criteria: [mk("missing", "a"), mk("not-verifiable", "b")] },
+    finderErrors: [], omittedFiles: [], appliedRules: [], durationSec: 1, runDir: "",
+  });
+  check("...and an unmet one still leads", unmetAndUnsure.includes("1/2 acceptance criteria for #12043 are unmet"));
 }
 
 section("requirement prompt: inherited criteria and the Bug question");
@@ -282,6 +348,14 @@ section("requirement prompt: inherited criteria and the Bug question");
   });
   check("the verdict table offers the scope verdict", REQUIREMENT_SYSTEM.includes("| not-this-pr |"));
   check("...and says when to prefer it over missing", REQUIREMENT_SYSTEM.includes("missing vs not-this-pr"));
+  check(
+    "quotes come from one side of the diff, the new code unless the point is a removal",
+    REQUIREMENT_SYSTEM.includes("verbatim from ONE side of the diff") &&
+      REQUIREMENT_SYSTEM.includes("That side is the new code") &&
+      REQUIREMENT_SYSTEM.includes("Never stitch a removed line and\nan added line into one quote"),
+  );
+  check("...a rename quotes only its new line", REQUIREMENT_SYSTEM.includes("renamed or rewritten, quote only its new\nversion"));
+  check("...and a quote not found in the diff is no evidence", REQUIREMENT_SYSTEM.includes("cannot be found in the diff is no evidence"));
 
   // inheritedFrom was computed by ado/workitems.ts and consumed nowhere: the model saw a
   // whole PBI's criteria with no hint that this PR is one task under it.

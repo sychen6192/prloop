@@ -6,13 +6,13 @@
 import { createHash } from "node:crypto";
 import { MAX_EXTRAS, MAX_INLINE_REQ_COMMENTS, REQ_MODEL, SKEPTIC_MODELS } from "../config";
 import { anchorFinding } from "../anchoring/locate";
-import { extractCriteria, type CriterionRef } from "../libs/criteria";
+import { extractCriteria, type CriterionRef, isUnmet, unmetCriteria } from "../libs/criteria";
 import { normalizePath, type FileIndex } from "../libs/fileindex";
 import type { LinkedRequirements } from "../libs/host";
-import { parseJsonObject } from "../libs/json";
+import { arrayField, parseJsonObject } from "../libs/json";
 import { buildDiffPayload, type DiffPayload } from "../libs/payload";
 import { log } from "../libs/log";
-import { parseVerdict, type Verdict } from "./skeptic";
+import { parseVerdict } from "./skeptic";
 import { REQ_DISPUTE_SCHEMA } from "../models/schemas";
 import { REQ_SKEPTIC_SYSTEM, buildReqDisputePrompt } from "../prompts/skeptic";
 import type {
@@ -25,6 +25,7 @@ import type {
   RawFinding,
   ReqVerdict,
   RequirementResult,
+  Verdict,
 } from "../libs/types";
 import { REQ_VERDICTS } from "../libs/types";
 import { REQUIREMENT_SCHEMA } from "../models/schemas";
@@ -248,10 +249,21 @@ export async function runRequirementGate(
     };
   }
 
-  const resolved = resolveJudgments(
-    Array.isArray(parsed.value.criteria) ? parsed.value.criteria : [],
-    refs,
-  );
+  const judged = arrayField(parsed.value, "criteria");
+  if (!judged) {
+    // Parseable, but not the shape asked for — the verdicts under some other key, or none.
+    // Read as an empty list, every listed criterion came out "not-verifiable": the table an
+    // honest "cannot tell" produces, with no error and exit 0, from a model that never
+    // answered the question. The finder and triage fail closed on this shape; so does this.
+    log("[FAIL] requirement axis response has no criteria array");
+    return {
+      result: { workItems: withSpec, criteria: [], extras: [], error: "response has no criteria array" },
+      prompt,
+      raw: res.text,
+    };
+  }
+
+  const resolved = resolveJudgments(judged, refs);
   const criteria = resolved.criteria;
   if (resolved.unknownIds > 0 || resolved.unjudged > 0) {
     log(
@@ -317,9 +329,7 @@ export async function runRequirementGate(
 async function disputeAccusations(runner: ModelRunner, files: FileDiff[], criteria: CriterionCheck[]): Promise<void> {
   const model = SKEPTIC_MODELS[0];
   if (!model) return; // no skeptic configured = no verification runs, same as the code axis
-  const accused = criteria.filter(
-    (c) => c.verdict === "missing" || c.verdict === "partial" || c.verdict === "misunderstood",
-  );
+  const accused = criteria.filter(isUnmet);
   if (accused.length === 0) return;
 
   const challenges = accused.map((c, i) => ({ id: disputeId(c, i), criterion: c.criterion, verdict: c.verdict, note: c.note }));
@@ -491,21 +501,6 @@ export function verifySatisfiedEvidence(criteria: CriterionCheck[], index: FileI
     demoted++;
   }
   return demoted;
-}
-
-/**
- * Verdicts that mean the PR does not yet do what was asked — the unmet count, and the
- * reason loop.ts exits 2.
- *
- * "not-this-pr" is deliberately absent: it says the criterion belongs to a different task
- * or PR, which is scope information, not a failure. Counting it here would fail the build
- * of a task PR for its siblings' unfinished work, which is the false accusation the verdict
- * exists to stop.
- */
-export function unmetCriteria(result: RequirementResult): CriterionCheck[] {
-  return result.criteria.filter(
-    (c) => c.verdict === "missing" || c.verdict === "partial" || c.verdict === "misunderstood",
-  );
 }
 
 /**

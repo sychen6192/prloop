@@ -15,9 +15,8 @@ import type { FileIndex } from "../libs/fileindex";
 import { normalizePath } from "../libs/fileindex";
 import { log, logVerbose } from "../libs/log";
 import { run } from "../libs/shell";
-import type { AnchoredFinding } from "../libs/types";
+import type { AnchoredFinding, SkepticOutcome } from "../libs/types";
 import { codeOf, declares, grepRepo, imports, type LookupSource } from "./lookup";
-import type { SkepticOutcome } from "./skeptic";
 
 /** The verifier name a contradiction is recorded under. */
 export const CLAIM_CHECKER = "claim-check";

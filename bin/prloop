@@ -23,11 +23,16 @@ TOOL_DIR="$(cd -P "$(dirname "$SOURCE")/.." && pwd)"
 #   3. whatever bundle the rest of the toolchain already trusts. Node ships its own CA list
 #      and ignores the system store, which is why az/curl/git can work on a TLS-intercepting
 #      network while every Node tool fails on the same machine.
+# ".env" is whichever file config.ts reads: PRR_ENV_FILE when set (none = no file), else the
+# tool's own. Reading a different one here would configure the children's CA from a file
+# prloop itself never read.
+ENV_FILE="${PRR_ENV_FILE:-$TOOL_DIR/.env}"
+[ "$ENV_FILE" = none ] && ENV_FILE=""
 if [ -z "${NODE_EXTRA_CA_CERTS:-}" ]; then
-  if [ -z "${PRR_CA_CERTS:-}" ] && [ -f "$TOOL_DIR/.env" ]; then
+  if [ -z "${PRR_CA_CERTS:-}" ] && [ -n "$ENV_FILE" ] && [ -f "$ENV_FILE" ]; then
     # head -1: the in-process loader keeps the FIRST occurrence of a duplicated key, and
     # the wrapper must agree with it.
-    PRR_CA_CERTS="$(sed -n 's/^[[:space:]]*PRR_CA_CERTS[[:space:]]*=[[:space:]]*//p' "$TOOL_DIR/.env" \
+    PRR_CA_CERTS="$(sed -n 's/^[[:space:]]*PRR_CA_CERTS[[:space:]]*=[[:space:]]*//p' "$ENV_FILE" \
       | head -1 | sed 's/^["'\'']//; s/["'\'']$//')"
   fi
   # PRR_CA_CERTS may be a comma-separated list; NODE_EXTRA_CA_CERTS takes one file, so a

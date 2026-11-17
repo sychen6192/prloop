@@ -13,31 +13,9 @@ import { arrayField, parseJsonObject, salvageArrayItems } from "../libs/json";
 import { log } from "../libs/log";
 import { newRunSeed, seedFor } from "../libs/prng";
 import { loadRules, renderRules, ruleHeadings, selectRules, type Rule } from "../libs/rules";
-import { CLAIM_KINDS, type ClaimKind, type ModelRunner, type RawFinding } from "../libs/types";
+import { CLAIM_KINDS, type ClaimKind, type ModelRunner, type RawFinding, type FinderOutput } from "../libs/types";
 import { FINDINGS_SCHEMA } from "../models/schemas";
 import { buildFinderPrompts, finderSystemFor, type FinderPromptInput, type RuleHeadingGroup } from "../prompts/finder";
-
-export interface FinderOutput {
-  model: string;
-  findings: RawFinding[];
-  error?: string;
-  rejected: number;
-  raw: string;
-  // This finder's file-order seed and the exact prompt it received (the orchestrator saves
-  // both): every finder reads the files in its own order, so the shared finder-prompt.md
-  // — finder 0's — cannot explain what finder 2 saw. Absent on outputs built offline.
-  seed?: number;
-  prompt?: string;
-  // What THIS finder was not shown, and which ceiling cut it off. Per finder for the same
-  // reason seed and prompt are: the diff is budgeted against the model's own context window
-  // (PRR_CONTEXT_TOKENS_BY_MODEL) and its own system prompt, so a heterogeneous fleet does
-  // not see the same files. Absent on outputs built offline.
-  omitted?: string[];
-  bound?: "chars" | "tokens";
-  // How many requests this one opinion took (PRR_FINDER_MAX_CHUNKS). Absent, or 1, for the
-  // ordinary case where the whole diff fit in a single call.
-  chunks?: number;
-}
 
 const VALID_SEVERITY = new Set<string>(SEVERITIES);
 const VALID_CATEGORY = new Set<string>(FINDER_CATEGORIES);

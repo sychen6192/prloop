@@ -11,6 +11,42 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
 
 ### Added
 
+- **The import direction is a table, and a test holds the tree to it.** There is no import
+  cycle in this tree, and until now only by habit; `scripts/selftest-docs.ts` checked one rule
+  (no pipeline module imports `ado/`), one directory level deep. It now gives every source
+  directory the list of directories it may import at run time, and the ones it may take types
+  from only — `publish/` reads the gates' result shapes and calls nothing there — and fails on
+  an import against it, in any depth of subdirectory, and on a directory with no row. The three
+  imports that break the table today are listed in the test and compared for equality, so the
+  list can only shrink.
+- **An equivalence record, for changes that are meant to change nothing.**
+  `scripts/equivalence.ts record <dir>` writes what a tree renders and sends offline — the
+  demo's comments and `review.html`, the `--config` table, `--help`, and every request the
+  selftest nets make to the fake Azure DevOps and the fake model endpoint (476 today: each
+  prompt, each thread, each status) — and `compare <before> <after>` names the first line that
+  differs. The selftests assert properties; a refactor can keep all of them and still reorder a
+  prompt. Requests are sorted, JSON keys are sorted, and three things that differ on every run
+  are replaced (the fakes' ports, the run id in the lease marker, a throwaway repository's
+  commits); a fingerprint or a marker that moves is reported. The fakes log their requests
+  only when that script asks. This is what the round-3 refactor
+  (`docs/design/2026-11-17-refactor-plan.md`) is held to.
+- **`PRR_ENV_FILE` chooses the settings file, and `none` reads none.** A developer's own `.env`
+  (`PRR_LLM_MAX_TOKENS`, `PRR_LLM_STRUCTURED=0`, `PRR_FINDER_MAX_CHUNKS`) failed offline
+  selftests that pass on a CI box with no `.env`: the tests pin prloop's defaults, and the
+  file had moved them. Every selftest entry point now imports `scripts/selftest/hermetic.ts`
+  first, which sets `PRR_ENV_FILE=none` before anything reaches `config.ts` — it reads the
+  file as it initialises, and ESM evaluates imports in the order they are written — and a
+  selftest checks the import stays first. Any other value is a path, read in place of the
+  tool's own `.env`, by `bin/prloop`'s CA lookup too, so the two never read different files.
+  A path that cannot be read is fatal rather than a run on defaults, and a `PRR_ENV_FILE` line
+  inside a `.env` is ignored with a warning: the file was already chosen, and applying it
+  would hand a batch's child runs a different one. `--config`, `config.json` and `probe` say
+  which file was read, or that none was.
+- **A key `.env` sets twice is a warning.** The loader keeps the first line, as `bin/prloop`
+  does, while a shell sourcing the same file keeps the last — so a line appended at the
+  bottom to override one higher up looked applied and was not. Every run, `doctor` and
+  `--config` now name the key, the value read and the values ignored (a secret's redacted),
+  with the fix: keep one line.
 - **Suggested fixes are checked before they are posted, and shown as diffs.** An inline
   code suggestion is the strongest predictor that a comment is acted on (arXiv 2607.21997),
   and a fix that does not compile is worse than none. With `PRR_WORKTREE_REPO` set, the first
@@ -307,6 +343,72 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
 
 ### Changed
 
+- **Round 3: the tree's structure, with no change in what it does.** Every step below left
+  `scripts/equivalence.ts`'s record identical — the same renders and the same 476 requests,
+  byte for byte (`docs/design/2026-11-17-refactor-plan.md`).
+  - The shapes the gates hand on — `AggregateResult`, `FinderOutput`, `Verdict`,
+    `SkepticOutcome`, `ToolEvidence`, `ModelFailure` — are declared in `libs/types.ts`, beside
+    the findings they are made of. `publish/` and `libs/` used to import them from `gates/`,
+    and `models/opencode.ts` imported `ModelFailure` back from the module that imports it.
+  - `unmetCriteria` is in `libs/criteria.ts`; it was a pure function over a result that lived
+    in a gate, and the reason `publish/` imported `gates/` at run time. The exit code and the
+    branch-policy status get their inputs from one function, `outcomeOf` in
+    `publish/status.ts`, where each used to count them for itself.
+  - A live run and a replay of one share the code after the verdicts: `partitionCandidates`
+    and `finalizeCodeAxis` in `gates/aggregate.ts`. `replay` re-implemented both, kept in step
+    with the orchestrator by hand. It is `gates/replay.ts` now; it always imported the gates.
+  - `batch.ts` sits beside `loop.ts`: it is the CLI's `--batch` mode and parses Azure DevOps
+    URLs, which no module under `libs/` should. `renderConventions` is in
+    `libs/conventions.ts`, beside the documents it renders. With that the import table has no
+    exceptions left.
+  - `gates/static.ts` was 1,210 lines doing six jobs that shared four helpers and no state. It
+    keeps the gate (419 lines); the checkout check is `gates/workdir.ts`, running a tool
+    `gates/toolrun.ts`, the merge-base comparison `gates/baseline.ts`, the fix check
+    `gates/fixcheck.ts`, triage `gates/triage.ts`, and the rule→category table
+    `profiles/categories.ts`, beside the per-tool severity table.
+  - `models/runner.ts` keeps `createRunner` and what every call passes through — retries, the
+    concurrency limit, redacted errors, token accounting (180 lines). The OpenAI-compatible
+    transport, with its dialects, its stream assembly and its failure taxonomy, is
+    `models/openai.ts`, beside `models/opencode.ts`; a test fails if anything but the runner
+    imports either adapter.
+  - `publish/lifecycle.ts` did three jobs and keeps one, stale threads. Where a re-run resumes
+    is `publish/resume.ts`; the dismissals, outcomes and tally read back from a PR's threads
+    are `publish/harvest.ts`.
+  - `runReview` was one function of 528 lines. It is the schedule now, 157 lines: which phase
+    starts when, what runs beside what, and what waits for what, with every promise started and
+    awaited there. The phases are thirteen named functions in the same file that take what they
+    need and return what they made, over one small read-only scope; there is no stage interface
+    and no context object phases write into. Every string the old function held — each log
+    line, artifact name and timing key — is in the new one, and nothing else is.
+  - `renderSummary` was 258 lines and is 41: the code check, the lanes, the findings not
+    commented, the ones with no line, what the change broke elsewhere and the run notes are
+    each a function that returns its lines, as the requirement section and the thread status
+    already were.
+- **`rules/_base.md` is a review baseline: five axes, six structural checks, the 12 smells.**
+  It reads a change along the `code-review-and-quality` skill's five axes in priority order —
+  correctness, security, performance, architecture, readability — and adds six structural
+  checks a maintainability finding can cite by heading: Bolted-on Conditional, Near-duplicate
+  Helper, Leaking Feature Logic, Relocated Complexity, Silent Fallback and Oversized Growth,
+  capped at medium as the smells are. The axes are deliberately not headings, or
+  "Readability" alone would count as a citation. Growth a change contributes is Oversized
+  Growth; the size of a change and the quality of its PR description are not findings.
+- **The requirement axis is told how to quote.** A quote stitched from a removed line and its
+  replacement — the natural way to show a rename — is on neither side of the diff, so it
+  never anchored, and a satisfied verdict resting on one was demoted to not-verifiable. The
+  prompt now asks for a verbatim quote from one side, without the diff's markers: the new
+  code, unless the point is code the change removed; a renamed or rewritten line by its new
+  version only. It says a quote not found in the diff is no evidence.
+- **`doctor --smoke` calls every model a review uses, not just the finders.** A skeptic the
+  endpoint refused showed up only as a review that verified nothing — a skeptic failure fails
+  open — and a requirement or triage model as a failed stage halfway through a run. The smoke
+  test now calls each distinct model once, in parallel: the finders, the skeptics, the
+  requirement model unless `PRR_SKIP_REQUIREMENT=1`, and the triage model when static analysis
+  is on with `PRR_WORKDIR` or `PRR_WORKTREE_REPO`; each line names every role its model plays.
+  It first says how the schema reaches the model — `response_format` json_schema, or the
+  prompt alone under `PRR_LLM_STRUCTURED=0` or opencode — and words the fix for a failure to
+  match. "Invalid model name", `model_not_found` and "does not exist" say the endpoint refused
+  that model to this key: a gateway can list a model in `/v1/models` and still refuse it. The
+  smoke prompt asks for category `correctness`; `logic` was never in the schema's enum.
 - **Azure DevOps sits behind one interface, `ReviewHost` (`libs/host.ts`).** The orchestrator,
   the requirement axis and three `publish/` modules used to import `ado/` directly, and the
   seams that grew around that one at a time — an intake, a conventions reader, a work-item
@@ -415,6 +517,34 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
 
 ### Fixed
 
+- **`scripts/local-review.ts review` reads the branch once and cleans up after itself.** It
+  computed the diff, discarded it, and let `runReview` compute it again; and with
+  `PRR_WORKTREE_REPO` set, a crash or Ctrl-C left the static gate's worktree behind, because
+  it had neither of the cleanups `loop.ts` registers.
+- **Two threads with one fingerprint, dismissed in the same run, are one dismissal.** The
+  dismissal store deduplicated against what it already held but not within the batch being
+  written, so both were appended and both counted as new.
+- **A diff cut off by the model's context window is reported as that.** The reason a review is
+  incomplete, which is the status headline, blamed `PRR_MAX_DIFF_CHARS` whichever ceiling had
+  left files out of the finders' context. It names the context window (`PRR_CONTEXT_TOKENS`)
+  when that was the bound, and both when the fleet was bound both ways.
+- **The requirement axis no longer reports more than it knows, in two places.** The summary
+  said "All N acceptance criteria are implemented" whenever none was unmet, counting the ones
+  that could not be verified — including a satisfied verdict demoted because its evidence quote
+  was not found, which is demoted so that it does not count. It now says how many are
+  implemented and how many could not be verified. And an answer that parsed but held no
+  `criteria` array was read as an empty list: every criterion "not verifiable", no error, exit
+  0. It is a failed axis now, as the same shape already is for the finders and for triage, so
+  the run is incomplete and the resume point holds.
+- **A static-analysis workdir that holds none of the changed files is named as the wrong
+  checkout.** Every changed file missing from `PRR_WORKDIR` — a clone of another repository,
+  or a directory other than its root — was skipped one at a time without a word, and the run
+  logged "ran 0 tools", the line a clean run logs. When no changed file the language profiles
+  cover is there, the gate now skips with "`<workdir>` does not contain the code under
+  review", names up to three of the files, and points `PRR_WORKTREE_REPO` at a clone of this
+  repository. A deleted file is not counted (the head does not have it either), and a change
+  that only adds files also gets the stale-commit fix, since the right repository at an older
+  commit looks the same.
 - **A model that refuses the temperature no longer loses its calls.** Reasoning models behind
   Azure OpenAI answer prloop's default `0.2` with 400 "Unsupported value: 'temperature' does
   not support 0.2 with this model", and a 4xx is never retried, so every call to such a model

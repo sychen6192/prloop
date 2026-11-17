@@ -4,16 +4,17 @@
 import { LEARN_FROM_DISMISSALS, POST_STATUS, isDryRun } from "../config";
 import { normalizePath, type FileIndex } from "../libs/fileindex";
 import { isSelfIdentity, refusalStatus, type ReviewHost, type StatusState, type Thread } from "../libs/host";
-import { reviewOutcome } from "./status";
-import { unmetCriteria } from "../gates/requirement";
+import { outcomeOf } from "./status";
 import { recordDismissals } from "../libs/learnings";
 import { recordOutcomes } from "../libs/outcomes";
 import { log } from "../libs/log";
-import { collectDismissals, collectFinalOutcomes, collectOutcomes, findStaleThreads, locateSpan, resolveStaleThreads, tallyThreads, watermarkFor } from "./lifecycle";
+import { findStaleThreads, locateSpan, resolveStaleThreads } from "./lifecycle";
 import { iterationMarker, readMarkers, spanMark, type SpanMark } from "./markers";
 import { leaseTakenOver, type LeaseHandle } from "./lease";
-import type { AnchoredFinding } from "../libs/types";
-import type { DismissalRecord, OutcomeRecord, StaleThread, ThreadTally, ToolEvidence, WatermarkDecision } from "./lifecycle";
+import type { AnchoredFinding, ToolEvidence } from "../libs/types";
+import type { StaleThread } from "./lifecycle";
+import { collectDismissals, collectFinalOutcomes, collectOutcomes, tallyThreads, type DismissalRecord, type OutcomeRecord, type ThreadTally } from "./harvest";
+import { watermarkFor, type WatermarkDecision } from "./resume";
 import { renderFindingComment, renderSummary, type SummaryInput } from "./format";
 
 export interface PublishResult {
@@ -278,12 +279,7 @@ export async function publish(
   // stay green.
   const reportStatus = async (): Promise<void> => {
     if (!POST_STATUS) return;
-    const outcome = reviewOutcome({
-      unmet: summaryInput.req ? unmetCriteria(summaryInput.req).length : 0,
-      highRisk: axes.code.filter((f) => f.severity === "critical" || f.severity === "high").length,
-      incomplete: [...known.incomplete, ...result.gaps],
-      filesReviewed: ctx.files.length,
-    });
+    const outcome = outcomeOf(summaryInput.req, axes.code, [...known.incomplete, ...result.gaps], ctx.files.length);
     result.status = outcome.state;
     try {
       await host.postStatus(outcome.state, outcome.description, { iterationId: ctx.iteration.id });
@@ -299,7 +295,7 @@ export async function publish(
 
   // Asked once, alongside the thread list it qualifies: which comments on this PR prloop
   // actually wrote. Everything below still trusts the markers alone; only the two readers
-  // whose forging is unrecoverable consult this (publish/lifecycle.ts).
+  // whose forging is unrecoverable consult this (publish/resume.ts, publish/harvest.ts).
   //
   // Guarded, and the degrade is to write NOTHING. Every dedupe prloop has runs off this list
   // — the fingerprints already said, the lines already commented on, which comment is the

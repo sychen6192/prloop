@@ -12,6 +12,7 @@
 //
 // Kept separate from selftest.ts (the anchoring net) and selftest-stream.ts (the transport
 // net) so each can grow without inflating the others. Wired into `npm run check` after both.
+import "./selftest/hermetic"; // first: config.ts reads .env as it loads (see the module)
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as path from "node:path";
@@ -117,6 +118,104 @@ console.log("\nThe pipeline reaches Azure DevOps only through a ReviewHost");
   check("the scan found the pipeline's modules", pipeline.length > 20, String(pipeline.length));
   const reaches = pipeline.filter((f) => /(?:from|import\()\s*["'](?:\.\.?\/)+ado\//.test(read(f)));
   check("no pipeline module imports ado/", reaches.length === 0, reaches.join(", "));
+}
+
+console.log("\nImports point one way");
+{
+  // The tree has no import cycle, and until now only by habit. The two reviewers closest to
+  // this one show what habit grows into: PR-Agent's algo/ and git_providers/ import each
+  // other and 34 imports are deferred into functions to make that load; Kodus carries 349
+  // forwardRef(). Each of those imports was reasonable on the day it was written. So the
+  // direction is a table: what each directory may import at run time, and from where it may
+  // take types only (publish/ renders the gates' results, so it reads their shapes — it does
+  // not call them).
+  const MAY_IMPORT: Record<string, { runtime: string[]; typesOnly?: string[] }> = {
+    "config.ts": { runtime: ["libs"] },
+    libs: { runtime: ["libs", "config.ts"] },
+    anchoring: { runtime: ["libs"] },
+    profiles: { runtime: ["libs"] },
+    prompts: { runtime: ["libs", "config.ts"] },
+    models: { runtime: ["libs", "config.ts"] },
+    ado: { runtime: ["libs", "config.ts"] },
+    git: { runtime: ["libs", "config.ts"] },
+    gates: { runtime: ["libs", "config.ts", "anchoring", "profiles", "prompts", "models"] },
+    publish: { runtime: ["libs", "config.ts", "prompts"], typesOnly: ["gates"] },
+    "orchestrator.ts": { runtime: ["libs", "config.ts", "gates", "publish", "models", "git"] },
+  };
+  // What breaks the table today, as "file -> area". Round 3 (docs/design/2026-11-17-refactor-plan.md)
+  // empties this list; it is compared for equality, so an entry that stops being true has to
+  // be deleted and a new one cannot be added without saying so here.
+  const KNOWN_EXCEPTIONS: string[] = [];
+
+  const sourcesOf = (area: string): string[] =>
+    area.endsWith(".ts")
+      ? [area]
+      : (readdirSync(path.join(root, area), { recursive: true }) as string[])
+          .map((f) => `${area}/${f.split(path.sep).join("/")}`)
+          .filter((f) => f.endsWith(".ts"));
+  const areaOf = (file: string): string => (file.includes("/") ? file.slice(0, file.indexOf("/")) : file);
+  // One import or re-export statement: its clause, and the relative module it names.
+  const STATEMENT = /^\s*(?:import|export)\s+(type\s+)?([^;]*?)\s*from\s+["'](\.[^"']+)["']/gm;
+  const DYNAMIC = /import\(\s*["'](\.[^"']+)["']\s*\)/g;
+  const typesOnly = (typeKeyword: string | undefined, clause: string): boolean => {
+    if (typeKeyword) return true;
+    const named = /^\{([\s\S]*)\}$/.exec(clause.trim());
+    if (!named) return false;
+    const names = named[1]!.split(",").map((n) => n.trim()).filter(Boolean);
+    return names.length > 0 && names.every((n) => n.startsWith("type "));
+  };
+
+  const against: string[] = [];
+  let scanned = 0;
+  for (const [area, allowed] of Object.entries(MAY_IMPORT)) {
+    for (const file of sourcesOf(area)) {
+      scanned++;
+      const text = read(file);
+      // A module at the root is its own area ("../config" is config.ts); a directory named
+      // bare is its index ("../profiles"); anything deeper belongs to its top directory.
+      const targetOf = (spec: string) => {
+        const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(file), spec));
+        if (resolved.includes("/")) return areaOf(resolved);
+        return resolved in MAY_IMPORT ? resolved : `${resolved.replace(/\.ts$/, "")}.ts`;
+      };
+      const offences = new Set<string>();
+      for (const m of text.matchAll(STATEMENT)) {
+        const target = targetOf(m[3]!);
+        if (target === area || allowed.runtime.includes(target)) continue;
+        if (typesOnly(m[1], m[2] ?? "") && (allowed.typesOnly ?? []).includes(target)) continue;
+        offences.add(target);
+      }
+      for (const m of text.matchAll(DYNAMIC)) {
+        const target = targetOf(m[1]!);
+        if (target !== area && !allowed.runtime.includes(target)) offences.add(target);
+      }
+      for (const target of offences) against.push(`${file} -> ${target}`);
+    }
+  }
+  check("the scan read the tree", scanned > 60, String(scanned));
+  const got = against.sort();
+  const want = [...KNOWN_EXCEPTIONS].sort();
+  check(
+    "no import goes against the table, beyond the listed exceptions — and no listed exception is stale",
+    JSON.stringify(got) === JSON.stringify(want),
+    `against the table: ${got.join(", ") || "(none)"}`,
+  );
+  check("CLAUDE.md states the rule", read("CLAUDE.md").includes("**Imports point one way.**"));
+  // The table has to name every directory that holds source, or a new one is unguarded.
+  const unlisted = readdirSync(root, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && !d.name.startsWith(".") && !["node_modules", "scripts", "fixtures", "runs", "docs", "examples", "bin", "rules", "agents"].includes(d.name))
+    .map((d) => d.name)
+    .filter((name) => !(name in MAY_IMPORT));
+  check("every source directory has a row in the table", unlisted.length === 0, unlisted.join(", "));
+
+  // The same scan, for the rule the model layer rests on. The adapters do the talking; the
+  // retries, the concurrency limit, the redaction and the token accounting are added by
+  // models/runner.ts, and a caller that built an adapter for itself would have none of them.
+  check("CLAUDE.md says every model call goes through the runner", read("CLAUDE.md").includes("**Every model call goes through `models/runner.ts`**"));
+  const builders = [...Object.keys(MAY_IMPORT).flatMap(sourcesOf), "loop.ts", "batch.ts"].filter(
+    (f) => f !== "models/runner.ts" && /(?:from|import\()\s*["'](?:\.\.?\/)+(?:models\/)?(?:openai|opencode)["']/.test(read(f)),
+  );
+  check("nothing but models/runner.ts imports a model adapter", builders.length === 0, builders.join(", "));
 }
 
 console.log("\nChecklists state today's rules");

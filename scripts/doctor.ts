@@ -8,6 +8,7 @@ import {
   KNOWN_KEYS,
   LLM_BASE_URL,
   LLM_CONCURRENCY,
+  LLM_STRUCTURED_OUTPUT,
   MAX_INLINE_COMMENTS,
   ADO_API_VERSION,
   MIN_INLINE_SEVERITY,
@@ -17,9 +18,12 @@ import {
   WORKDIR,
   OPENCODE_BIN,
   REQUIRE_CORROBORATION,
+  REQ_MODEL,
   RUNNER_KIND,
   SKEPTIC_MODELS,
   SKEPTIC_ROUNDS,
+  SKIP_REQUIREMENT,
+  WORKTREE_REPO,
 } from "../config";
 import { adoGet, parsePrUrl, prBase } from "../ado/client";
 import { describeAuthMode } from "../ado/auth";
@@ -216,32 +220,74 @@ async function main() {
 
   if (smoke) {
     console.log("\nLive model test (--smoke)");
+    // How the schema reaches the model decides what a failure here means and what fixes it,
+    // so it is said before any result.
+    const structured = RUNNER_KIND !== "opencode" && LLM_STRUCTURED_OUTPUT;
+    ok(
+      "Schema delivery",
+      RUNNER_KIND === "opencode"
+        ? "in the prompt only: opencode passes no response_format to the backend"
+        : structured
+          ? "response_format json_schema: the backend is asked to enforce it"
+          : "in the prompt only (PRR_LLM_STRUCTURED=0): the model has to follow it unaided",
+    );
+    const schemaFix = structured
+      ? "the backend took response_format but did not enforce the schema. Set PRR_LLM_STRUCTURED=0 to put it in the prompt instead, or use a backend with guided decoding (vLLM / xgrammar)"
+      : RUNNER_KIND === "opencode"
+        ? "the schema was only in the prompt and this model did not follow it. PRR_RUNNER=openai against a backend that enforces json_schema, or a stronger model for this role"
+        : "the schema was only in the prompt and this model did not follow it. If the backend supports json_schema, PRR_LLM_STRUCTURED=1 has it enforced; otherwise use a stronger model for this role";
+
+    // Every model a review will call, each called once. A finder was the only one tested, and
+    // the others fail where it costs most: a skeptic that cannot be called fails OPEN — every
+    // finding it was meant to check goes through unverified — and a requirement or triage
+    // model shows up as a failed stage halfway through a real run.
+    const roles = new Map<string, string[]>();
+    const role = (model: string, as: string) => {
+      if (!model) return;
+      const list = roles.get(model) ?? [];
+      if (!list.includes(as)) list.push(as);
+      roles.set(model, list);
+    };
+    for (const m of FINDER_MODELS) role(m, "finder");
+    for (const m of SKEPTIC_MODELS) role(m, "skeptic");
+    if (!SKIP_REQUIREMENT) role(REQ_MODEL, "requirement");
+    // Triage only runs on tool findings, so only when static analysis has a checkout to run in.
+    if (!SKIP_STATIC && (WORKDIR || WORKTREE_REPO)) role(TRIAGE_MODEL, "triage");
+
     const runner = await createRunner();
-    for (const model of FINDER_MODELS) {
-      const res = await runner.chat({
-        model,
-        system: "You output only JSON matching the given schema.",
-        user:
-          'Return a findings array with exactly one entry: category "logic", severity "low", ' +
-          'confidence 0.5, file "/a.ts", quote "x();", claim "smoke test".',
-        schema: FINDINGS_SCHEMA,
-        schemaName: "findings",
-        maxTokens: 512,
-      });
+    const results = await Promise.all(
+      [...roles].map(async ([model, as]) => ({
+        label: `${model} (${as.join(", ")})`,
+        res: await runner.chat({
+          model,
+          system: "You output only JSON matching the given schema.",
+          user:
+            'Return a findings array with exactly one entry: category "correctness", severity "low", ' +
+            'confidence 0.5, file "/a.ts", quote "x();", claim "smoke test".',
+          schema: FINDINGS_SCHEMA,
+          schemaName: "findings",
+          maxTokens: 512,
+        }),
+      })),
+    );
+    for (const { label, res } of results) {
       if (res.error) {
-        bad(`${model} call failed: ${res.error}`, "check PRR_LLM_BASE_URL / API key / model name");
+        const hint = /invalid model name|model_not_found|does not exist/i.test(res.error)
+          ? "the endpoint refused that model to this key. Check the spelling, and that the key is allowed to use it: " +
+            "a gateway (LiteLLM and the like) can list a model in /v1/models and still refuse it to a key without access"
+          : structured && /response_format|json_schema/i.test(res.error)
+            ? "the backend rejects response_format json_schema. Set PRR_LLM_STRUCTURED=0 to put the schema in the prompt instead"
+            : "check PRR_LLM_BASE_URL / API key / model name";
+        bad(`${label} call failed: ${res.error}`, hint);
         continue;
       }
       const parsed = parseJsonObject<{ findings?: unknown[] }>(res.text);
       if (!parsed.ok) {
-        bad(
-          `${model} output could not be parsed: ${parsed.error}`,
-          "the backend may not support json_schema. Switch to vLLM guided decoding, or set PRR_LLM_STRUCTURED=0 and observe",
-        );
+        bad(`${label} output could not be parsed: ${parsed.error}`, schemaFix);
       } else if (!Array.isArray(parsed.value.findings)) {
-        warn(`${model} returned JSON without a findings array`, "common with weak models; accuracy drops when the schema is not enforced");
+        warn(`${label} returned JSON without a findings array`, `accuracy drops when the schema is not followed: ${schemaFix}`);
       } else {
-        ok(`${model} structured output works`, `${parsed.value.findings.length} findings`);
+        ok(`${label} structured output works`, `${parsed.value.findings.length} findings`);
       }
     }
   } else {

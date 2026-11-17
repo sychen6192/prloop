@@ -72,6 +72,20 @@ knob that used to be read and never registered, and so did nothing while warning
 was unknown, cannot be written any more. `scripts/selftest.ts` fails if either document is
 missing a knob, or names one that does not exist.
 
+## A change that should change nothing
+
+A refactor passes `npm run check` and can still reorder a prompt or drop a line from a comment:
+the nets assert properties, not bytes. Record the bytes on both sides and compare them:
+
+```bash
+npx tsx scripts/equivalence.ts record /tmp/before    # at the commit you started from
+npx tsx scripts/equivalence.ts record /tmp/after     # with your change
+npx tsx scripts/equivalence.ts compare /tmp/before /tmp/after
+```
+
+It covers what prloop renders offline and every request the nets send to the fakes. "Identical"
+is the claim a structural pull request should make, with the file count it printed.
+
 ## Comments
 
 Comments explain **why** — the failure that motivated the code — not what the code does. Most

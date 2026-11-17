@@ -1,5 +1,5 @@
 // Raw bytes → the lines a diff viewer counts. No I/O, no transport: this lives here rather
-// than beside the ADO blob fetcher because `gates/static.ts` (files on local disk) and
+// than beside the ADO blob fetcher because `gates/workdir.ts` (files on local disk) and
 // `git/intake.ts` (a working tree) need it too, and neither should have to import the Azure
 // DevOps client — with it comes auth, the PAT and undici — to split a buffer.
 

@@ -14,6 +14,7 @@
 //
 // Its own file, and the servers start before the imports: config reads every PRR_* setting
 // once at import time, and the fakes' ports only exist at run time.
+import "./selftest/hermetic"; // first: config.ts reads .env as it loads (see the module)
 import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -341,7 +342,7 @@ try {
   const { adoHost } = await import("../ado/host");
   const { runReview, exitCodeFor } = await import("../orchestrator");
   const { createRunner } = await import("../models/runner");
-  const { resolveLastReviewedIteration } = await import("../publish/lifecycle");
+  const { resolveLastReviewedIteration } = await import("../publish/resume");
   const { BOT_MARKER, SUMMARY_MARKER, readMarkers } = await import("../publish/markers");
 
   const ref = parsePrUrl("https://dev.azure.com/contoso/Shop/_git/shop-api/pullrequest/4821");
@@ -505,7 +506,7 @@ try {
     const prDir = path.join(runsDir, "contoso", "Shop", "shop-api", "pr-4821");
     const runs = fs.existsSync(prDir) ? fs.readdirSync(prDir).filter((d) => d.startsWith("iter-")) : [];
     eq("one run directory per push", runs.map((d) => d.split("-").slice(0, 2).join("-")).sort(), ["iter-1", "iter-2"]);
-    const { replay } = await import("../libs/replay");
+    const { replay } = await import("../gates/replay");
     for (const d of runs.sort()) {
       const files = fs.readdirSync(path.join(prDir, d));
       const iter = d.split("-").slice(0, 2).join("-");
@@ -726,6 +727,70 @@ try {
     } finally {
       fs.rmSync(localRuns, { recursive: true, force: true });
       fs.rmSync(repo, { recursive: true, force: true });
+    }
+  }
+
+  section("doctor --smoke: every model a review calls, each called once, named by what it does");
+  {
+    // Only the finders used to be called, so a skeptic the endpoint refused showed up as a
+    // review that verified nothing (the skeptic fails open), and a requirement model as a
+    // failed stage halfway through. A gateway refuses a model to a key while still listing it
+    // in /v1/models, which is what finder-b gets here.
+    const findingJson = JSON.stringify({
+      findings: [{ category: "correctness", severity: "low", confidence: 0.5, file: "/a.ts", quote: "x();", claim: "smoke test" }],
+    });
+    const smokeRoute = (call: RecordedCall): Responder => {
+      const model = String(call.body["model"] ?? "");
+      if (model === "finder-b") {
+        return httpError(400, JSON.stringify({ error: { message: "Invalid model name passed in model=finder-b. Call `/v1/models` to view available models for your key." } }));
+      }
+      if (model === "triage-t") return completion("Sure! I found nothing wrong.");
+      return completion(findingJson);
+    };
+    const called = () => models.calls.map((c) => String(c.body["model"] ?? "")).sort();
+    try {
+      models.reset();
+      models.answerBy(smokeRoute);
+      const smoke = await script("doctor.ts", ["--smoke"], { PRR_REQ_MODEL: "finder-a", PRR_TRIAGE_MODEL: "triage-t" });
+      eq("each distinct model is called once; triage is not, with static analysis off", called(), ["finder-a", "finder-b", "skeptic-x"]);
+      check("a model with two roles is named by both", smoke.out.includes("finder-a (finder, requirement) structured output works"), smoke.out.slice(-1500));
+      check("...and the skeptic is tested too", smoke.out.includes("skeptic-x (skeptic) structured output works"));
+      check(
+        "a refused model name says the key may not use it, even though /v1/models lists it",
+        smoke.out.includes("finder-b (finder) call failed") && smoke.out.includes("refused that model to this key") && smoke.out.includes("/v1/models"),
+        smoke.out.slice(-1500),
+      );
+      check("the schema's delivery is named: response_format", smoke.out.includes("response_format json_schema"));
+      check(
+        "the smoke prompt asks for a category the schema allows",
+        models.calls.every((c) => userPrompt(c).includes('category "correctness"')),
+      );
+      eq("...and a failed model fails doctor", smoke.code, 1);
+
+      models.reset();
+      models.answerBy(smokeRoute);
+      const worktreeRepo = fs.mkdtempSync(path.join(os.tmpdir(), "prloop-doctor-repo-"));
+      try {
+        const prompted = await script("doctor.ts", ["--smoke"], {
+          PRR_SKIP_REQUIREMENT: "1",
+          PRR_SKIP_STATIC: "",
+          PRR_WORKTREE_REPO: worktreeRepo,
+          PRR_TRIAGE_MODEL: "triage-t",
+          PRR_LLM_STRUCTURED: "0",
+        });
+        eq("with the requirement axis off its model is not called; with a worktree repo, triage is", called(), ["finder-a", "finder-b", "skeptic-x", "triage-t"]);
+        check("the schema's delivery is named: the prompt only", prompted.out.includes("in the prompt only (PRR_LLM_STRUCTURED=0)"), prompted.out.slice(-1500));
+        check(
+          "...and an unparseable answer gets the prompt-only fix, not the response_format one",
+          prompted.out.includes("triage-t (triage) output could not be parsed") && prompted.out.includes("PRR_LLM_STRUCTURED=1 has it enforced"),
+          prompted.out.slice(-1500),
+        );
+      } finally {
+        fs.rmSync(worktreeRepo, { recursive: true, force: true });
+      }
+    } finally {
+      models.reset();
+      models.answerBy(reviewer);
     }
   }
 

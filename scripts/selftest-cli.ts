@@ -9,6 +9,7 @@
 // What they are worth: `prloop --since 3 <URL>` used to be one careless edit away from
 // parsing "3" as the PR URL, and the exit status is the only part of a run that CI reads —
 // a review that could not finish must not answer a gate with the same 0 as a clean one.
+import "./selftest/hermetic"; // first: config.ts reads .env as it loads (see the module)
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -26,13 +27,12 @@ import {
   readBatchList,
   renderBatchReport,
   runBatch,
-} from "../libs/batch";
+} from "../batch";
 import { runsDirWarning } from "../libs/artifacts";
 import { KNOWN_KEYS } from "../config";
 import { parseArgs } from "../libs/cli";
 import { exitCodeFor } from "../orchestrator";
-import type { AnchoredFinding, CriterionCheck, ReqVerdict, RequirementResult } from "../libs/types";
-import type { AggregateResult } from "../gates/aggregate";
+import type { AnchoredFinding, CriterionCheck, ReqVerdict, RequirementResult, AggregateResult } from "../libs/types";
 import { check, eq, report, section } from "./selftest/harness";
 
 const URL_ARG = "https://dev.azure.com/contoso/Shop/_git/shop-api/pullrequest/4821";

@@ -20,50 +20,10 @@ import type { FileIndex } from "../libs/fileindex";
 import { parseJsonObject } from "../libs/json";
 import { log, logVerbose } from "../libs/log";
 import { SEVERITIES, type Severity } from "../libs/taxonomy";
-import { SKEPTIC_VERDICTS, type AnchoredFinding, type ModelRunner, type SkepticVerdictKind } from "../libs/types";
+import { SKEPTIC_VERDICTS, type AnchoredFinding, type ModelRunner, type SkepticVerdictKind, type Verdict, type SkepticOutcome } from "../libs/types";
 import { VERDICT_SCHEMA } from "../models/schemas";
 import { SKEPTIC_SYSTEM, buildSkepticPrompt } from "../prompts/skeptic";
 import { relatedContext, type LookupSource } from "./lookup";
-
-export interface Verdict {
-  // Three answers, not two: only "refuted" kills, only "holds" clears, and
-  // "insufficient-context" does neither. See SKEPTIC_VERDICTS.
-  verdict: SkepticVerdictKind;
-  reason: string;
-  // The line(s) the refutation rests on, as the model copied them. Kept so a refutation
-  // that killed a real finding can be argued with against the code it cited.
-  evidenceQuote?: string;
-  confidence: number;
-  suggestedSeverity?: Severity;
-  model: string;
-  error?: string;
-  // Set when a "refuted" answer was downgraded to insufficient-context, and why. Saved
-  // into skeptic.json: a verifier that tries to kill findings without evidence is a
-  // configuration problem, and it is invisible if the downgrade leaves no trace.
-  downgraded?: string;
-  // This verifier shares a model family with a configured finder, so it shares its blind
-  // spots. The verdict still counts (fail open), but it is weaker than it looks.
-  sameFamily?: boolean;
-  // What the verifier actually said. Saved into skeptic.json, because a refutation that
-  // killed a real finding — or an "unparseable verdict" — cannot be argued with from a
-  // parsed verdict alone.
-  raw?: string;
-  // This is a second reading: the first answered "insufficient-context" and was asked again
-  // with looked-up code (gates/lookup.ts). The names searched, the files the context came
-  // from, and what the first answer said it was missing.
-  secondLook?: { names: string[]; files: number; first: string };
-}
-
-export interface SkepticOutcome {
-  finding: AnchoredFinding;
-  verdicts: Verdict[];
-  // Majority of answering skeptics refuted it.
-  killed: boolean;
-  // What the skeptics were shown — the audit trail for debugging a wrong refutation.
-  prompt?: string;
-  // The second reading's prompt, when any verifier was asked again with looked-up code.
-  lookupPrompt?: string;
-}
 
 const VALID_SEVERITY = new Set<string>(SEVERITIES);
 const VALID_VERDICT = new Set<string>(SKEPTIC_VERDICTS);
