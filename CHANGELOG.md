@@ -517,6 +517,10 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
 
 ### Fixed
 
+- **`scripts/local-review.ts review` reads the branch once and cleans up after itself.** It
+  computed the diff, discarded it, and let `runReview` compute it again; and with
+  `PRR_WORKTREE_REPO` set, a crash or Ctrl-C left the static gate's worktree behind, because
+  it had neither of the cleanups `loop.ts` registers.
 - **Two threads with one fingerprint, dismissed in the same run, are one dismissal.** The
   dismissal store deduplicated against what it already held but not within the batch being
   written, so both were appended and both counted as new.
