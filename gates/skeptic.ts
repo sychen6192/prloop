@@ -219,6 +219,129 @@ export interface SkepticOptions {
   lookupEnabled?: boolean;
 }
 
+/** What every finding of one run is verified with: the same roster, the same lookup. */
+interface Verification {
+  runner: ModelRunner;
+  index: FileIndex;
+  /** One verifier per round, each a different model. */
+  roster: string[];
+  sharesFamily: (model: string) => boolean;
+  /** Where a second reading's context is looked up; undefined = no second reading. */
+  lookup: LookupSource | undefined;
+}
+
+/** One finding before its verifiers: every one asked once, the unsure ones once more, then the vote. */
+async function verifyFinding(finding: AnchoredFinding, how: Verification): Promise<SkepticOutcome> {
+  const { runner, index, roster, sharesFamily, lookup } = how;
+  // Exact lookup, not a scan: anchorAndDedupe re-keyed finding.file onto the resolved
+  // FileDiff.path before this stage, so the one resolver CONTEXT.md names is the whole
+  // answer here. The linear files.find this replaced returned verdicts: [] on a miss —
+  // which finalize reads as "not cleared", and deadSkeptics (verdicts.length > 0) cannot
+  // see, so a path mismatch turned an inline comment into a summary line in silence.
+  const file = index.exact(finding.file);
+  if (!file || !finding.anchor) return { finding, verdicts: [], killed: false };
+
+  const input = {
+    claim: finding.claim,
+    category: finding.category,
+    severity: finding.severity,
+    file,
+    side: finding.anchor.side,
+    startLine: finding.anchor.startLine,
+    endLine: finding.anchor.endLine,
+    contextLines: SKEPTIC_CONTEXT_LINES,
+  };
+  const { prompt, snippet } = buildSkepticPrompt(input);
+  let verdicts = await Promise.all(
+    roster.map((m) => verifyOne(runner, prompt, snippet, m, sharesFamily(m))),
+  );
+
+  // A verifier that answered "I could not check this" gets one second reading, with the
+  // definitions and callers of the names on the accused lines. Only that verifier, only
+  // once, and every way this can fail keeps the first answer: nothing found, a second
+  // call that errored. The second answer carries the same powers as the first — refute
+  // with evidence, clear, or lower the severity — and no more.
+  let lookupPrompt: string | undefined;
+  const unsure = verdicts.flatMap((v, i) => (v.verdict === "insufficient-context" && !v.error ? [i] : []));
+  if (lookup && unsure.length > 0) {
+    const related = await relatedContext(lookup, file, input, SKEPTIC_CONTEXT_LINES);
+    if (related) {
+      const widened = buildSkepticPrompt({ ...input, related: related.text });
+      lookupPrompt = widened.prompt;
+      // A refutation may quote the looked-up code: it was shown.
+      const corpus = `${widened.snippet}\n${related.lines.join("\n")}`;
+      verdicts = await Promise.all(
+        verdicts.map(async (v, i) => {
+          if (!unsure.includes(i)) return v;
+          const again = await verifyOne(runner, widened.prompt, corpus, v.model, v.sameFamily === true);
+          return again.error ? v : { ...again, secondLook: { names: related.names, files: related.files, first: v.reason } };
+        }),
+      );
+    }
+  }
+
+  // Only skeptics that actually answered get a vote. An "insufficient-context" answer is
+  // an answer: it dilutes the majority a kill needs, which is the conservative direction.
+  const answered = verdicts.filter((v) => !v.error);
+  const refutedCount = answered.filter((v) => v.verdict === "refuted").length;
+  const killed = answered.length > 0 && refutedCount * 2 > answered.length;
+
+  return { finding, verdicts, killed, prompt, ...(lookupPrompt === undefined ? {} : { lookupPrompt }) };
+}
+
+/** What the verifiers made of the run's findings, said once: the counts, then each oddity that costs comments. */
+function logOutcomes(outcomes: SkepticOutcome[], roster: string[]): void {
+  const killed = outcomes.filter((o) => o.killed).length;
+  // A finding every one of whose verifiers errored was NOT verified. Reporting it inside
+  // "verified N" is a lie that costs the reader the one fact they need: an unverified
+  // single-source finding cannot be published, so a dead verifier silently deletes a comment.
+  const unverified = outcomes.filter((o) => o.verdicts.length > 0 && o.verdicts.every((v) => v.error));
+  // "Not refuted" used to mean "cleared". A finding every one of whose verifiers answered
+  // "I could not check this" is neither killed nor corroborated, and that is a different
+  // fact about the run than "verified" — the reader needs it to know whether the context
+  // window or the model roster is what is costing them comments.
+  const unchecked = outcomes.filter((o) => {
+    const answered = o.verdicts.filter((v) => !v.error);
+    return answered.length > 0 && answered.every((v) => v.verdict === "insufficient-context");
+  });
+  log(
+    `skeptic: verified ${outcomes.length - unverified.length}, refuted ${killed}, ` +
+      `unchecked ${unchecked.length}, kept ${outcomes.length - killed}` +
+      ` (${roster.length} rounds each, models ${roster.join(", ")})`,
+  );
+  const second = outcomes.flatMap((o) => o.verdicts.filter((v) => v.secondLook));
+  if (second.length > 0) {
+    const settled = second.filter((v) => v.verdict !== "insufficient-context").length;
+    log(
+      `skeptic: ${second.length} "could not check" answer${second.length === 1 ? "" : "s"} read again with looked-up code ` +
+        `(PRR_SKEPTIC_LOOKUP); ${settled} now hold or refute`,
+    );
+  }
+  const downgraded = outcomes.flatMap((o) => o.verdicts.filter((v) => v.downgraded));
+  if (downgraded.length > 0) {
+    log(
+      `[WARN] ${downgraded.length} refutations discarded for want of evidence ` +
+        `(${downgraded[0]!.downgraded}) — a verifier that kills findings it cannot quote is ` +
+        `guessing; check skeptic.json and the model's schema support`,
+    );
+  }
+  if (unverified.length > 0) {
+    log(
+      `[WARN] ${unverified.length} findings could not be verified — every verifier call failed. ` +
+        `Single-source findings among them cannot be published. First error: ` +
+        `${unverified[0]!.verdicts.find((v) => v.error)?.error?.slice(0, 200) ?? ""}`,
+    );
+  }
+  for (const o of outcomes) {
+    if (!o.killed) continue;
+    // Collapse first, truncate second. A model's reason is prose with paragraph breaks, and
+    // slicing it while the newlines are still in there emitted lines with no [mm:ss] prefix
+    // in the middle of the log, which reads as the run having crashed.
+    const why = (o.verdicts.find((v) => v.verdict === "refuted")?.reason ?? "").replace(/\s+/g, " ").trim();
+    logVerbose(`  refuted: ${o.finding.file}:${o.finding.anchor?.startLine} — ${why.slice(0, 120)}`);
+  }
+}
+
 export async function runSkeptic(
   runner: ModelRunner,
   findings: AnchoredFinding[],
@@ -277,116 +400,12 @@ export async function runSkeptic(
     );
   }
 
-  const jobs: Array<Promise<SkepticOutcome>> = toVerify.map(async (finding) => {
-    // Exact lookup, not a scan: anchorAndDedupe re-keyed finding.file onto the resolved
-    // FileDiff.path before this stage, so the one resolver CONTEXT.md names is the whole
-    // answer here. The linear files.find this replaced returned verdicts: [] on a miss —
-    // which finalize reads as "not cleared", and deadSkeptics (verdicts.length > 0) cannot
-    // see, so a path mismatch turned an inline comment into a summary line in silence.
-    const file = index.exact(finding.file);
-    if (!file || !finding.anchor) return { finding, verdicts: [], killed: false };
-
-    const input = {
-      claim: finding.claim,
-      category: finding.category,
-      severity: finding.severity,
-      file,
-      side: finding.anchor.side,
-      startLine: finding.anchor.startLine,
-      endLine: finding.anchor.endLine,
-      contextLines: SKEPTIC_CONTEXT_LINES,
-    };
-    const { prompt, snippet } = buildSkepticPrompt(input);
-    let verdicts = await Promise.all(
-      roster.map((m) => verifyOne(runner, prompt, snippet, m, sharesFamily(m))),
-    );
-
-    // A verifier that answered "I could not check this" gets one second reading, with the
-    // definitions and callers of the names on the accused lines. Only that verifier, only
-    // once, and every way this can fail keeps the first answer: nothing found, a second
-    // call that errored. The second answer carries the same powers as the first — refute
-    // with evidence, clear, or lower the severity — and no more.
-    let lookupPrompt: string | undefined;
-    const unsure = verdicts.flatMap((v, i) => (v.verdict === "insufficient-context" && !v.error ? [i] : []));
-    if (lookupEnabled && opts.lookup && unsure.length > 0) {
-      const related = await relatedContext(opts.lookup, file, input, SKEPTIC_CONTEXT_LINES);
-      if (related) {
-        const widened = buildSkepticPrompt({ ...input, related: related.text });
-        lookupPrompt = widened.prompt;
-        // A refutation may quote the looked-up code: it was shown.
-        const corpus = `${widened.snippet}\n${related.lines.join("\n")}`;
-        verdicts = await Promise.all(
-          verdicts.map(async (v, i) => {
-            if (!unsure.includes(i)) return v;
-            const again = await verifyOne(runner, widened.prompt, corpus, v.model, v.sameFamily === true);
-            return again.error ? v : { ...again, secondLook: { names: related.names, files: related.files, first: v.reason } };
-          }),
-        );
-      }
-    }
-
-    // Only skeptics that actually answered get a vote. An "insufficient-context" answer is
-    // an answer: it dilutes the majority a kill needs, which is the conservative direction.
-    const answered = verdicts.filter((v) => !v.error);
-    const refutedCount = answered.filter((v) => v.verdict === "refuted").length;
-    const killed = answered.length > 0 && refutedCount * 2 > answered.length;
-
-    return { finding, verdicts, killed, prompt, ...(lookupPrompt === undefined ? {} : { lookupPrompt }) };
-  });
-
+  const how: Verification = { runner, index, roster, sharesFamily, lookup: lookupEnabled ? opts.lookup : undefined };
   const outcomes = [
-    ...(await Promise.all(jobs)),
+    ...(await Promise.all(toVerify.map((finding) => verifyFinding(finding, how)))),
     ...overflow.map((f) => ({ finding: f, verdicts: [], killed: false })),
   ];
-  const killed = outcomes.filter((o) => o.killed).length;
-  // A finding every one of whose verifiers errored was NOT verified. Reporting it inside
-  // "verified N" is a lie that costs the reader the one fact they need: an unverified
-  // single-source finding cannot be published, so a dead verifier silently deletes a comment.
-  const unverified = outcomes.filter((o) => o.verdicts.length > 0 && o.verdicts.every((v) => v.error));
-  // "Not refuted" used to mean "cleared". A finding every one of whose verifiers answered
-  // "I could not check this" is neither killed nor corroborated, and that is a different
-  // fact about the run than "verified" — the reader needs it to know whether the context
-  // window or the model roster is what is costing them comments.
-  const unchecked = outcomes.filter((o) => {
-    const answered = o.verdicts.filter((v) => !v.error);
-    return answered.length > 0 && answered.every((v) => v.verdict === "insufficient-context");
-  });
-  log(
-    `skeptic: verified ${outcomes.length - unverified.length}, refuted ${killed}, ` +
-      `unchecked ${unchecked.length}, kept ${outcomes.length - killed}` +
-      ` (${roster.length} rounds each, models ${roster.join(", ")})`,
-  );
-  const second = outcomes.flatMap((o) => o.verdicts.filter((v) => v.secondLook));
-  if (second.length > 0) {
-    const settled = second.filter((v) => v.verdict !== "insufficient-context").length;
-    log(
-      `skeptic: ${second.length} "could not check" answer${second.length === 1 ? "" : "s"} read again with looked-up code ` +
-        `(PRR_SKEPTIC_LOOKUP); ${settled} now hold or refute`,
-    );
-  }
-  const downgraded = outcomes.flatMap((o) => o.verdicts.filter((v) => v.downgraded));
-  if (downgraded.length > 0) {
-    log(
-      `[WARN] ${downgraded.length} refutations discarded for want of evidence ` +
-        `(${downgraded[0]!.downgraded}) — a verifier that kills findings it cannot quote is ` +
-        `guessing; check skeptic.json and the model's schema support`,
-    );
-  }
-  if (unverified.length > 0) {
-    log(
-      `[WARN] ${unverified.length} findings could not be verified — every verifier call failed. ` +
-        `Single-source findings among them cannot be published. First error: ` +
-        `${unverified[0]!.verdicts.find((v) => v.error)?.error?.slice(0, 200) ?? ""}`,
-    );
-  }
-  for (const o of outcomes) {
-    if (!o.killed) continue;
-    // Collapse first, truncate second. A model's reason is prose with paragraph breaks, and
-    // slicing it while the newlines are still in there emitted lines with no [mm:ss] prefix
-    // in the middle of the log, which reads as the run having crashed.
-    const why = (o.verdicts.find((v) => v.verdict === "refuted")?.reason ?? "").replace(/\s+/g, " ").trim();
-    logVerbose(`  refuted: ${o.finding.file}:${o.finding.anchor?.startLine} — ${why.slice(0, 120)}`);
-  }
+  logOutcomes(outcomes, roster);
   return outcomes;
 }
 

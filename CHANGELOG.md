@@ -396,6 +396,9 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
     (`decideResumePoint`) and writing the summary (`writeSummary`) are functions that return
     their part of the result. The dry run, the failed thread read and the lost lease stay in
     `publish`, where each returns early.
+  - `runSkeptic` was 170 lines and is 66: verifying one finding (every verifier once, the
+    unsure ones once more, then the vote) is `verifyFinding`, and what the run says about the
+    outcomes is `logOutcomes`.
 - **`rules/_base.md` is a review baseline: five axes, six structural checks, the 12 smells.**
   It reads a change along the `code-review-and-quality` skill's five axes in priority order —
   correctness, security, performance, architecture, readability — and adds six structural
