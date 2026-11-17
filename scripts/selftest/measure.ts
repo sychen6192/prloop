@@ -1,5 +1,6 @@
-// Measurement: calibration against what humans did, run stamps, golden-set evaluation, and
-// benchmarks scored the way they score themselves.
+// Measurement: calibration against what humans did, run stamps, golden-set evaluation,
+// benchmarks scored the way they score themselves, and the equivalence record a refactor is
+// held to.
 import { finalize, fingerprint } from "../../gates/aggregate";
 import { applyVerdicts } from "../../gates/skeptic";
 import { EXPECTED_ANCHORS, SEEDED_DEFECTS } from "../../fixtures/seeded-pr";
@@ -29,6 +30,9 @@ import {
   type ScoreFile,
 } from "../bench";
 import { stampHashes, stampLabel } from "../../libs/stamp";
+import { canonical, canonicalTraffic, compareRecords } from "../equivalence";
+import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { run } from "../../libs/shell";
 import { check, eq, section } from "./harness";
@@ -255,6 +259,65 @@ section("run stamp: what produced a run, as hashes a report can group by");
     stampLabel({ commit: "0123456789abcdef", dirty: true, hashes: { prompts: "aaaaaa111111", rules: "bbbbbb222222", models: "cccccc333333", config: "dddddd444444" } }),
     "0123456+ p:aaaaaa r:bbbbbb m:cccccc c:dddddd");
   eq("a run from before the stamp says so", stampLabel(undefined), "(unstamped)");
+}
+
+section("equivalence record: the form two runs of one tree agree on, and nothing looser");
+{
+  // scripts/equivalence.ts compares what two trees SEND. Its canonical form has to forgive
+  // what differs on every run of the same code and nothing else, or a refactor that moved a
+  // fingerprint or reworded a prompt would compare equal.
+  const request = (over: Record<string, string>) =>
+    JSON.stringify({ method: "POST", url: "/v1/chat/completions", authorization: "Bearer test-key", userAgent: "prloop/0.1.0", body: "", ...over });
+  const finder = request({ body: JSON.stringify({ model: "finder-a", messages: [{ role: "user", content: "review this" }] }) });
+  const thread = request({
+    url: "/contoso/_apis/git/repositories/shop/pullRequests/1/threads",
+    authorization: "Basic dGVzdA==",
+    body: JSON.stringify({ comments: [{ content: "<!-- prloop:fp=0123456789ab --><!-- prloop:run=1794881227903.3ee64865 -->" }] }),
+  });
+  const once = canonicalTraffic(`${finder}\n${thread}\n`);
+  eq("arrival order is not part of the record: stages run side by side", canonicalTraffic(`${thread}\n${finder}\n`), once);
+  eq(
+    "nor is the order of a body's keys",
+    canonicalTraffic(request({ body: JSON.stringify({ messages: [{ content: "review this", role: "user" }], model: "finder-a" }) })),
+    canonicalTraffic(finder),
+  );
+  check("a run's lease id is replaced", once.includes("prloop:run=RUN") && !once.includes("3ee64865"));
+  check("a fingerprint is not: content decides it, so one that moves is the news", once.includes("prloop:fp=0123456789ab"));
+  eq(
+    "a fake's port and a throwaway repository's commit are replaced",
+    canonical("http://127.0.0.1:41873/v1 at 8d81768243c13cfd36c8b029a56aefacd5e3f0d4"),
+    "http://HOST/v1 at COMMIT",
+  );
+  eq("a literal the caller names is replaced first", canonical("/tmp/x-AbC123/runs/demo/review.html", [["/tmp/x-AbC123/runs", "RUNS"]]), "RUNS/demo/review.html");
+  check(
+    "one changed word in a prompt is a different record",
+    canonicalTraffic(request({ body: JSON.stringify({ model: "finder-a", messages: [{ role: "user", content: "review that" }] }) })) !== canonicalTraffic(finder),
+  );
+  check("a request that is no longer made is a different record", canonicalTraffic(`${finder}\n`) !== once);
+  eq("a body that is not JSON is kept as sent", canonicalTraffic(request({ method: "GET", url: "/items?path=/a.ts" })).split("\n")[0], "### GET /items?path=/a.ts");
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "prloop-equivalence-test-"));
+  try {
+    const before = path.join(dir, "before");
+    const after = path.join(dir, "after");
+    for (const d of [before, after]) {
+      fs.mkdirSync(path.join(d, "traffic"), { recursive: true });
+      fs.writeFileSync(path.join(d, "traffic", "net.txt"), "### POST /a\nline two\nline three\n");
+    }
+    eq("two identical records have no differences", compareRecords(before, after), []);
+    fs.writeFileSync(path.join(after, "traffic", "net.txt"), "### POST /a\nline 2\nline three\n");
+    fs.writeFileSync(path.join(after, "extra.txt"), "x");
+    eq(
+      "a difference names the file, the first line that differs, and both versions; a file on one side only is one too",
+      compareRecords(before, after),
+      [
+        { file: "extra.txt", before: "(missing)", after: "(present)" },
+        { file: "traffic/net.txt", line: 2, before: "line two", after: "line 2" },
+      ],
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 section("golden-set evaluation: which stage lost the defect, not just that one was lost");

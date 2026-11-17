@@ -11,6 +11,17 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
 
 ### Added
 
+- **An equivalence record, for changes that are meant to change nothing.**
+  `scripts/equivalence.ts record <dir>` writes what a tree renders and sends offline — the
+  demo's comments and `review.html`, the `--config` table, `--help`, and every request the
+  selftest nets make to the fake Azure DevOps and the fake model endpoint (476 today: each
+  prompt, each thread, each status) — and `compare <before> <after>` names the first line that
+  differs. The selftests assert properties; a refactor can keep all of them and still reorder a
+  prompt. Requests are sorted, JSON keys are sorted, and three things that differ on every run
+  are replaced (the fakes' ports, the run id in the lease marker, a throwaway repository's
+  commits); a fingerprint or a marker that moves is reported. The fakes log their requests
+  only when that script asks. This is what the round-3 refactor
+  (`docs/design/2026-11-17-refactor-plan.md`) is held to.
 - **`PRR_ENV_FILE` chooses the settings file, and `none` reads none.** A developer's own `.env`
   (`PRR_LLM_MAX_TOKENS`, `PRR_LLM_STRUCTURED=0`, `PRR_FINDER_MAX_CHUNKS`) failed offline
   selftests that pass on a CI box with no `.env`: the tests pin prloop's defaults, and the

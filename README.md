@@ -689,7 +689,16 @@ npx tsx scripts/demo.ts       # render comments from fake data, no ADO or model 
 npx tsx scripts/calibrate.ts  # is it getting better? joins runs/ to the dismissal store
 npx tsx scripts/replay.ts <run dir>  # re-run a saved run after a threshold or code change
 npx tsx scripts/bench.ts run <suite.json> <out dir>  # a public benchmark, reviewed and scored
+npx tsx scripts/equivalence.ts record <dir>   # what this tree renders and sends, byte for byte
 ```
+
+`scripts/equivalence.ts` is for a change that is meant to change nothing — a refactor. The
+selftests assert properties; this records the bytes: the demo's comments and `review.html`,
+the `--config` table, `--help`, and every request the nets send to the fake Azure DevOps and
+the fake model endpoint (each prompt, each thread, each status), sorted and with the three
+things that differ on every run replaced — the fakes' ports, the run id, a throwaway
+repository's commits. `record` it before the change and after, then
+`npx tsx scripts/equivalence.ts compare <before> <after>` names the first line that differs.
 
 `scripts/replay.ts` re-runs everything after the models — anchoring, dedupe, the skeptic's
 saved verdicts, the corroboration and severity gates, the cap — over a run saved with

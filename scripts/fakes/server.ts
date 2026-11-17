@@ -14,8 +14,35 @@
 //   - close() calls closeAllConnections() before close(). A keep-alive socket that fetch
 //     left open holds the event loop, and the selftest then hangs at 100% pass instead of
 //     exiting — a green run nobody ever sees.
+import * as fs from "node:fs";
 import * as http from "node:http";
 import type { AddressInfo } from "node:net";
+
+// Set by scripts/equivalence.ts and by nothing else: every request a fake receives is appended
+// to this file, one JSON line each, so two trees can be compared on what they SENT rather than
+// on the properties the nets happen to assert. Not a prloop setting, hence not a PRR_ name.
+const TRAFFIC_FILE = process.env["SELFTEST_TRAFFIC_FILE"];
+
+function recordRequest(req: http.IncomingMessage, file: string): void {
+  const chunks: Buffer[] = [];
+  // A second listener beside the handler's own. Both are attached before the stream starts
+  // flowing, so both see every chunk; the handler may have switched it to strings by then.
+  req.on("data", (c: Buffer | string) => chunks.push(typeof c === "string" ? Buffer.from(c) : c));
+  req.on("end", () => {
+    const line = JSON.stringify({
+      method: req.method ?? "",
+      url: req.url ?? "",
+      authorization: req.headers["authorization"] ?? "",
+      userAgent: req.headers["user-agent"] ?? "",
+      body: Buffer.concat(chunks).toString("utf8"),
+    });
+    try {
+      fs.appendFileSync(file, `${line}\n`);
+    } catch {
+      // A record that cannot be written must not fail the net it is recording.
+    }
+  });
+}
 
 export interface FakeServer {
   /** The port the OS assigned. Never chosen by us. */
@@ -32,6 +59,7 @@ export async function listen(handler: http.RequestListener): Promise<FakeServer>
     // emit ECONNRESET. Unhandled, that is an uncaught exception that kills the whole run.
     req.on("error", () => {});
     res.on("error", () => {});
+    if (TRAFFIC_FILE) recordRequest(req, TRAFFIC_FILE);
     handler(req, res);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
