@@ -16,6 +16,7 @@ import type { StaleThread } from "./lifecycle";
 import { collectDismissals, collectFinalOutcomes, collectOutcomes, tallyThreads, type DismissalRecord, type OutcomeRecord, type ThreadTally } from "./harvest";
 import { watermarkFor, type WatermarkDecision } from "./resume";
 import { renderFindingComment, renderSummary, type SummaryInput } from "./format";
+import type { ReviewContext } from "../libs/context";
 
 export interface PublishResult {
   summaryThreadId?: number;
@@ -231,6 +232,179 @@ export async function harvestClosedThreads(host: ReviewHost): Promise<{ dismissa
   };
 }
 
+/**
+ * What this run does about the threads already on the pull request, before it adds any: closes
+ * its own whose code has since changed, and reads what people did with the rest.
+ */
+async function settleThreads(
+  host: ReviewHost,
+  ctx: ReviewContext,
+  threads: Thread[],
+  selfId: string | undefined,
+  toolEvidence: ToolEvidence | undefined,
+): Promise<Pick<PublishResult, "resolved" | "threads" | "dismissals" | "outcomes">> {
+  const result: Pick<PublishResult, "resolved" | "threads" | "dismissals" | "outcomes"> = { resolved: 0, dismissals: [], outcomes: [] };
+  // Close our own threads whose code has since changed, before adding new ones — otherwise
+  // a PR accumulates stale comments the author already addressed.
+  const closed = await resolveStaleThreads(host, findStaleThreads(threads, ctx.fileIndex, toolEvidence));
+  result.resolved = closed.length;
+  // From the same pre-close snapshot as the outcomes below, so a thread this run has just
+  // closed is still `active` in it and cannot also be booked as a reviewer's fix.
+  result.threads = tallyThreads(threads, closed.length);
+  result.dismissals = collectDismissals(threads, selfId);
+
+  // The positive half of the record, and the only evidence prloop has ever collected that a
+  // comment was worth posting: PROPOSAL §12 names implementation rate as the online north
+  // star, and precision estimated as one minus the dismissal rate counts every comment
+  // nobody answered as a success. Read from the pre-close snapshot, so the threads this run
+  // has just auto-closed are still `active` in it and cannot be booked as a human's fix.
+  // Its own store, never dismissals.jsonl: everything in that file gets suppressed on every
+  // future PR, and a finding somebody fixed is the last thing to stop reporting.
+  result.outcomes = [
+    ...collectOutcomes(threads, selfId),
+    ...closed
+      .filter((c): c is StaleThread & { fingerprint: string } => c.fingerprint !== undefined)
+      .map((c) => ({
+        fingerprint: c.fingerprint,
+        file: c.file,
+        ...(c.category ? { category: c.category } : {}),
+        outcome: "auto-closed" as const,
+        ...(c.likes === undefined ? {} : { likes: c.likes }),
+      })),
+  ];
+  if (result.outcomes.length > 0) {
+    const newly = recordOutcomes(host.ref, result.outcomes);
+    if (newly > 0) log(`Recorded ${newly} findings the author acted on (scripts/calibrate.ts reports the rate)`);
+  }
+  if (result.dismissals.length > 0 && LEARN_FROM_DISMISSALS) {
+    // Persist into the per-repo learnings store: the next run (on this PR or any other)
+    // suppresses findings matching these fingerprints instead of re-litigating them.
+    const newly = recordDismissals(host.ref, result.dismissals);
+    log(
+      `Found ${result.dismissals.length} comments dismissed by a human` +
+        (newly > 0 ? ` (${newly} newly recorded — future runs will not repeat them)` : " (all already recorded)"),
+    );
+  }
+  return result;
+}
+
+/**
+ * Posts each finding that is not already on the pull request, by fingerprint or by the lines
+ * an active thread of the same axis covers. `seen` grows as comments land, so two findings
+ * with one fingerprint in the same run are one comment.
+ */
+async function postFindings(
+  host: ReviewHost,
+  ctx: ReviewContext,
+  findings: AnchoredFinding[],
+  seen: Set<string>,
+  positions: ReturnType<typeof postedPositions>,
+): Promise<Pick<PublishResult, "posted" | "alreadyPosted" | "failed">> {
+  const result: Pick<PublishResult, "posted" | "alreadyPosted" | "failed"> = { posted: [], alreadyPosted: [], failed: [] };
+  for (const f of findings) {
+    if (seen.has(f.fingerprint)) {
+      result.alreadyPosted.push(f);
+      continue;
+    }
+    if (!f.anchor) continue; // defensive: aggregate already filtered these out
+    // Location dedupe: an active prloop thread from THIS axis already covers these lines.
+    if (coveredByThread(f, positions)) {
+      result.alreadyPosted.push(f);
+      continue;
+    }
+    try {
+      await host.createThread({
+        content: renderFindingComment(f, spanOf(f, ctx.fileIndex), anchoredLines(f, ctx.fileIndex)),
+        status: "active",
+        filePath: f.file,
+        anchor: f.anchor,
+        changeTrackingId: f.changeTrackingId ?? ctx.changeTrackingIds.get(f.file),
+        iterationId: ctx.iteration.id,
+        firstComparingIteration: ctx.compareTo > 0 ? ctx.compareTo : 1,
+      });
+      result.posted.push(f);
+      seen.add(f.fingerprint);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      log(`[FAIL] Could not create comment ${f.file}:${f.anchor.startLine}: ${msg}`);
+      // The status is kept, not just stringified: whether this rejection can ever succeed
+      // again is what decides if the run may advance the resume point (watermarkFor).
+      const status = refusalStatus(e);
+      result.failed.push({ finding: f, error: msg, ...(status === undefined ? {} : { status }) });
+    }
+  }
+  return result;
+}
+
+/**
+ * Whether this run may move the `--since auto` resume point, and the summary comment it
+ * would be written into.
+ *
+ * Found before the body is built, because the resume point we may have to keep is the one
+ * inside the very comment this run is about to overwrite. lastReviewedIteration() scans
+ * every thread by a different predicate and can land on a different comment, which on a PR
+ * with two summary threads would copy one thread's watermark into the other's body and
+ * leave the PR carrying two different answers.
+ */
+function decideResumePoint(input: {
+  threads: Thread[];
+  selfId: string | undefined;
+  unreviewed: readonly string[];
+  failed: PublishResult["failed"];
+  omittedForSize: number;
+  current: number;
+}): { existing: ReturnType<typeof findSummaryThread>; prior: number | undefined; watermark: WatermarkDecision } {
+  const { threads, selfId } = input;
+  const existing = findSummaryThread(threads, selfId);
+  const prior = existing
+    ? readMarkers(existing.thread.comments?.find((c) => c.id === existing.commentId)?.content).iteration
+    : undefined;
+  // A 4xx will be refused identically next run, so it must not hold the watermark; anything
+  // without a status, a 5xx or a 429 might land next time.
+  const transientPostFailures = input.failed.filter(
+    (f) => f.status === undefined || f.status >= 500 || f.status === 429,
+  ).length;
+  const watermark = watermarkFor({
+    unreviewed: input.unreviewed,
+    transientPostFailures,
+    omittedForSize: input.omittedForSize,
+    current: input.current,
+    ...(prior === undefined ? {} : { prior }),
+  });
+  if (watermark.held) {
+    log(
+      `[WARN] Not advancing the --since auto resume point past iteration ${input.current}: ${watermark.reason}` +
+        (watermark.record === undefined
+          ? " — no earlier resume point was recorded, so the next run reviews the whole PR"
+          : ` — it stays at iteration ${watermark.record}`),
+    );
+  }
+  return { existing, prior, watermark };
+}
+
+/** Updates the sticky summary, or creates it; the thread it is in, or undefined when the write failed. */
+async function writeSummary(
+  host: ReviewHost,
+  existing: ReturnType<typeof findSummaryThread>,
+  summaryBody: string,
+): Promise<number | undefined> {
+  try {
+    if (existing) {
+      await host.updateComment(existing.thread.id, existing.commentId, summaryBody);
+      log(`Updated summary comment (thread ${existing.thread.id})`);
+      return existing.thread.id;
+    }
+    // Closed, not active: the summary is informational and should never trip a
+    // "comment resolution required" policy.
+    const t = await host.createThread({ content: summaryBody, status: "closed" });
+    log(`Created summary comment (thread ${t.id})`);
+    return t.id;
+  } catch (e) {
+    log(`[FAIL] Summary comment failed: ${e instanceof Error ? e.message : String(e)}`);
+    return undefined;
+  }
+}
+
 export async function publish(
   host: ReviewHost,
   axes: { requirement: AnchoredFinding[]; code: AnchoredFinding[] },
@@ -333,81 +507,10 @@ export async function publish(
   }
   const seen = postedFingerprints(threads);
 
-  // Close our own threads whose code has since changed, before adding new ones — otherwise
-  // a PR accumulates stale comments the author already addressed.
-  const closed = await resolveStaleThreads(host, findStaleThreads(threads, ctx.fileIndex, known.toolEvidence));
-  result.resolved = closed.length;
-  // From the same pre-close snapshot as the outcomes below, so a thread this run has just
-  // closed is still `active` in it and cannot also be booked as a reviewer's fix.
-  result.threads = tallyThreads(threads, closed.length);
-  result.dismissals = collectDismissals(threads, selfId);
-
-  // The positive half of the record, and the only evidence prloop has ever collected that a
-  // comment was worth posting: PROPOSAL §12 names implementation rate as the online north
-  // star, and precision estimated as one minus the dismissal rate counts every comment
-  // nobody answered as a success. Read from the pre-close snapshot, so the threads this run
-  // has just auto-closed are still `active` in it and cannot be booked as a human's fix.
-  // Its own store, never dismissals.jsonl: everything in that file gets suppressed on every
-  // future PR, and a finding somebody fixed is the last thing to stop reporting.
-  result.outcomes = [
-    ...collectOutcomes(threads, selfId),
-    ...closed
-      .filter((c): c is StaleThread & { fingerprint: string } => c.fingerprint !== undefined)
-      .map((c) => ({
-        fingerprint: c.fingerprint,
-        file: c.file,
-        ...(c.category ? { category: c.category } : {}),
-        outcome: "auto-closed" as const,
-        ...(c.likes === undefined ? {} : { likes: c.likes }),
-      })),
-  ];
-  if (result.outcomes.length > 0) {
-    const newly = recordOutcomes(host.ref, result.outcomes);
-    if (newly > 0) log(`Recorded ${newly} findings the author acted on (scripts/calibrate.ts reports the rate)`);
-  }
-  if (result.dismissals.length > 0 && LEARN_FROM_DISMISSALS) {
-    // Persist into the per-repo learnings store: the next run (on this PR or any other)
-    // suppresses findings matching these fingerprints instead of re-litigating them.
-    const newly = recordDismissals(host.ref, result.dismissals);
-    log(
-      `Found ${result.dismissals.length} comments dismissed by a human` +
-        (newly > 0 ? ` (${newly} newly recorded — future runs will not repeat them)` : " (all already recorded)"),
-    );
-  }
+  Object.assign(result, await settleThreads(host, ctx, threads, selfId, known.toolEvidence));
 
   const positions = postedPositions(threads, ctx.fileIndex);
-  for (const f of findings) {
-    if (seen.has(f.fingerprint)) {
-      result.alreadyPosted.push(f);
-      continue;
-    }
-    if (!f.anchor) continue; // defensive: aggregate already filtered these out
-    // Location dedupe: an active prloop thread from THIS axis already covers these lines.
-    if (coveredByThread(f, positions)) {
-      result.alreadyPosted.push(f);
-      continue;
-    }
-    try {
-      await host.createThread({
-        content: renderFindingComment(f, spanOf(f, ctx.fileIndex), anchoredLines(f, ctx.fileIndex)),
-        status: "active",
-        filePath: f.file,
-        anchor: f.anchor,
-        changeTrackingId: f.changeTrackingId ?? ctx.changeTrackingIds.get(f.file),
-        iterationId: ctx.iteration.id,
-        firstComparingIteration: ctx.compareTo > 0 ? ctx.compareTo : 1,
-      });
-      result.posted.push(f);
-      seen.add(f.fingerprint);
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      log(`[FAIL] Could not create comment ${f.file}:${f.anchor.startLine}: ${msg}`);
-      // The status is kept, not just stringified: whether this rejection can ever succeed
-      // again is what decides if the run may advance the resume point (watermarkFor).
-      const status = refusalStatus(e);
-      result.failed.push({ finding: f, error: msg, ...(status === undefined ? {} : { status }) });
-    }
-  }
+  Object.assign(result, await postFindings(host, ctx, findings, seen, positions));
 
   // A lane (gates/aggregate.ts, laneOf) decides where a NEW comment would go, and cannot
   // unsay one an earlier run left — typically in the push that wrote the line, which this push
@@ -421,36 +524,15 @@ export async function publish(
     log(`${result.alreadyPosted.length} findings already commented, skipped`);
   }
 
-  // Found before the body is built, because the resume point we may have to keep is the one
-  // inside the very comment this run is about to overwrite. lastReviewedIteration() scans
-  // every thread by a different predicate and can land on a different comment, which on a PR
-  // with two summary threads would copy one thread's watermark into the other's body and
-  // leave the PR carrying two different answers.
-  const existing = findSummaryThread(threads, selfId);
-  const prior = existing
-    ? readMarkers(existing.thread.comments?.find((c) => c.id === existing.commentId)?.content).iteration
-    : undefined;
-  // A 4xx will be refused identically next run, so it must not hold the watermark; anything
-  // without a status, a 5xx or a 429 might land next time.
-  const transientPostFailures = result.failed.filter(
-    (f) => f.status === undefined || f.status >= 500 || f.status === 429,
-  ).length;
-  const watermark = watermarkFor({
+  const { existing, prior, watermark } = decideResumePoint({
+    threads,
+    selfId,
     unreviewed: known.unreviewed,
-    transientPostFailures,
+    failed: result.failed,
     omittedForSize: summaryInput.omittedFiles.length,
     current: ctx.iteration.id,
-    ...(prior === undefined ? {} : { prior }),
   });
   result.watermark = watermark;
-  if (watermark.held) {
-    log(
-      `[WARN] Not advancing the --since auto resume point past iteration ${ctx.iteration.id}: ${watermark.reason}` +
-        (watermark.record === undefined
-          ? " — no earlier resume point was recorded, so the next run reviews the whole PR"
-          : ` — it stays at iteration ${watermark.record}`),
-    );
-  }
 
   // Rendered here, not before the loop: the summary asserts what reached the PR, and the
   // loop above is the only thing that knows. Rendering it first published "commented on the
@@ -466,21 +548,8 @@ export async function publish(
       ...(prior === undefined ? {} : { sinceIteration: prior }),
     })}\n` + (watermark.record === undefined ? "" : iterationMarker(watermark.record));
 
-  try {
-    if (existing) {
-      await host.updateComment(existing.thread.id, existing.commentId, summaryBody);
-      result.summaryThreadId = existing.thread.id;
-      log(`Updated summary comment (thread ${existing.thread.id})`);
-    } else {
-      // Closed, not active: the summary is informational and should never trip a
-      // "comment resolution required" policy.
-      const t = await host.createThread({ content: summaryBody, status: "closed" });
-      result.summaryThreadId = t.id;
-      log(`Created summary comment (thread ${t.id})`);
-    }
-  } catch (e) {
-    log(`[FAIL] Summary comment failed: ${e instanceof Error ? e.message : String(e)}`);
-  }
+  const summaryThreadId = await writeSummary(host, existing, summaryBody);
+  if (summaryThreadId !== undefined) result.summaryThreadId = summaryThreadId;
 
   // Computed here, once, and returned: a run that computed findings and could not post them
   // is not a clean PR, and neither is one whose summary never landed. Outside the

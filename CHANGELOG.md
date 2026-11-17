@@ -391,6 +391,11 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
     unreadable or absent, running one profile's tools, the two wrong-checkout verdicts (now a
     pure function), the merge-base comparison and the checkout warnings are each a function;
     the twelve accumulators it juggled are one tally of what the working directory held.
+  - `publish` was 266 lines and is 161: what it does about the threads already there
+    (`settleThreads`), posting the findings (`postFindings`), deciding the resume point
+    (`decideResumePoint`) and writing the summary (`writeSummary`) are functions that return
+    their part of the result. The dry run, the failed thread read and the lost lease stay in
+    `publish`, where each returns early.
 - **`rules/_base.md` is a review baseline: five axes, six structural checks, the 12 smells.**
   It reads a change along the `code-review-and-quality` skill's five axes in priority order —
   correctness, security, performance, architecture, readability — and adds six structural
