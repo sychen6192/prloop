@@ -6,10 +6,10 @@ import { getBlob } from "./blobs";
 import { getIterationChanges, getPrInfo, listIterations } from "./iterations";
 import { buildHunks, diffLines } from "../libs/diff";
 import { FileIndex, normalizePath } from "../libs/fileindex";
-import { UNKNOWN_FILE_TYPE, detectLanguage, fileKind, isNoiseFile } from "../libs/lang";
 import { log, logVerbose } from "../libs/log";
-import type { IntakeOptions, ReviewContext, SkippedFile } from "../libs/context";
+import { TOO_LARGE, classifyChange, type IntakeOptions, type ReviewContext, type SkippedFile } from "../libs/context";
 import type { ChangeEntry, FileDiff, PrRef } from "../libs/types";
+import { detectLanguage } from "../libs/lang";
 
 async function buildFileDiff(ref: PrRef, entry: ChangeEntry): Promise<FileDiff> {
   const language = detectLanguage(entry.path);
@@ -68,18 +68,9 @@ export async function buildReviewContext(ref: PrRef, compareTo = 0, opts: Intake
 
   for (const e of entries) {
     if (e.changeTrackingId !== undefined) changeTrackingIds.set(e.path, e.changeTrackingId);
-    if (isNoiseFile(e.path)) {
-      skipped.push({ path: e.path, reason: "generated/lock/vendor" });
-      continue;
-    }
-    if (e.changeType === "delete") {
-      skipped.push({ path: e.path, reason: "deleted" });
-      continue;
-    }
-    const kind = fileKind(e.path);
-    if (kind === "code") targets.push(e);
-    else if (kind === "text" && opts.text) textTargets.push(e);
-    else skipped.push({ path: e.path, reason: kind === "text" ? `not code (${detectLanguage(e.path)})` : UNKNOWN_FILE_TYPE });
+    const what = classifyChange(e.path, e.changeType === "delete", opts.text === true);
+    if ("skip" in what) skipped.push({ path: e.path, reason: what.skip });
+    else (what.read === "code" ? targets : textTargets).push(e);
   }
 
   log(
@@ -88,7 +79,7 @@ export async function buildReviewContext(ref: PrRef, compareTo = 0, opts: Intake
       `, ${skipped.length} skipped`,
   );
 
-  const files = await buildFileDiffs(ref, targets, skipped, "too large");
+  const files = await buildFileDiffs(ref, targets, skipped, TOO_LARGE);
   // A text file too large to read is not a coverage gap — no finder was ever going to read
   // it — so it must not carry the one reason orchestrator.ts counts as one.
   const textFiles = await buildFileDiffs(ref, textTargets, skipped, "too large (not code)");

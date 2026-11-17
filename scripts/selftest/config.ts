@@ -46,6 +46,9 @@ import { AUTH_SCOPE_HINT, azOnPath } from "../../ado/auth";
 import { isFileMissing } from "../../ado/conventions";
 import { check, eq, section, skip } from "./harness";
 import { errorMessage } from "../../libs/errors";
+import { TOO_LARGE, classifyChange } from "../../libs/context";
+import { UNKNOWN_FILE_TYPE } from "../../libs/lang";
+import { coverageGaps } from "../../orchestrator";
 
 // --- URL parsing ---
 section("PR URL parsing");
@@ -731,6 +734,20 @@ section("run artifacts: a run has to be diagnosable from its own directory alone
   eq("...which iteration, and what it was comparing against", [id["iteration"], id["compareTo"]], [4, 2]);
   eq("...and which fleet produced it", JSON.stringify(id["models"]),
     '{"finders":["qwen3-coder","devstral"],"skeptics":["gpt-oss"],"req":"qwen3-coder"}');
+}
+
+section("what a provider does with a changed path, decided once for every provider");
+{
+  // ado/intake.ts and git/intake.ts each made this decision in their own loop, with the same
+  // order and the same words only because one was copied from the other. The words matter:
+  // the orchestrator matches one of them.
+  eq("a lockfile is skipped as generated, before anything else is asked", classifyChange("package-lock.json", false, true), { skip: "generated/lock/vendor" });
+  eq("a deleted file is skipped as deleted", classifyChange("src/a.ts", true, true), { skip: "deleted" });
+  eq("code is read as code", classifyChange("src/a.ts", false, false), { read: "code" });
+  eq("non-code text is read when the requirement axis asks for it", classifyChange("docs/guide.md", false, true), { read: "text" });
+  eq("...and skipped, named, when it does not", classifyChange("docs/guide.md", false, false), { skip: "not code (markdown)" });
+  eq("a type prloop does not know is named as that", classifyChange("art/logo.xcf", false, true), { skip: UNKNOWN_FILE_TYPE });
+  eq("the reason that makes a review incomplete is one constant", coverageGaps([], [{ path: "/big.ts", reason: TOO_LARGE }], true), ["1 files skipped by intake as too large"]);
 }
 
 section("local intake: the second provider at the ReviewContext seam, held to the contract");

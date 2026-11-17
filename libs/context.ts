@@ -10,6 +10,7 @@
 // The contract is in the field comments below. It is short on purpose: a provider that cannot
 // meet one of these has to say so through `skipped`, never by leaving a field looking valid.
 import type { FileIndex } from "./fileindex";
+import { UNKNOWN_FILE_TYPE, detectLanguage, fileKind, isNoiseFile } from "./lang";
 import type { FileDiff, Iteration, PrInfo, PrRef } from "./types";
 
 /** A file the provider saw and deliberately did not hand over, and why. */
@@ -17,12 +18,34 @@ export interface SkippedFile {
   path: string;
   /**
    * Free text, with two values load-bearing across every provider:
-   * - `"too large"` — orchestrator.ts counts these into coverageGaps, so a file nobody could
+   * - TOO_LARGE — orchestrator.ts counts these into coverageGaps, so a file nobody could
    *   read makes the run incomplete rather than passing as a clean review.
    * - `"binary"` — deliberately not counted: nothing in it was reviewable anyway.
    * Everything else is for the summary only.
    */
   reason: string;
+}
+
+/**
+ * The skip reason that makes a review incomplete. A constant, because the orchestrator
+ * matches it: each provider wrote the words out for itself, and a provider that reworded
+ * them would have turned every oversized file into a clean review, with nothing to say so.
+ */
+export const TOO_LARGE = "too large";
+
+/**
+ * What a provider does with one changed path before it reads a byte of it: review it as
+ * code, read it as text for the requirement axis, or skip it and say why. Both providers made
+ * this decision in their own loops, in the same order and with the same words by copying;
+ * the contract every provider is held to is now the function they both call.
+ */
+export function classifyChange(filePath: string, deleted: boolean, wantText: boolean): { read: "code" | "text" } | { skip: string } {
+  if (isNoiseFile(filePath)) return { skip: "generated/lock/vendor" };
+  if (deleted) return { skip: "deleted" };
+  const kind = fileKind(filePath);
+  if (kind === "code") return { read: "code" };
+  if (kind === "text" && wantText) return { read: "text" };
+  return { skip: kind === "text" ? `not code (${detectLanguage(filePath)})` : UNKNOWN_FILE_TYPE };
 }
 
 export interface ReviewContext {

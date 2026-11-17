@@ -416,6 +416,11 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
     `libs/artifacts.ts`); the dismissal and outcome stores each built it again. Their reader
     and their "what is new" filter are shared too (`libs/jsonl.ts`) — the two copies had
     already drifted once, which was defect D4.
+  - What a provider does with a changed path before it reads it — review it as code, read it
+    as text for the requirement axis, or skip it and say why — is `classifyChange` in
+    `libs/context.ts`, called by both intakes. Each decided it in its own loop. The skip
+    reason the orchestrator counts as a coverage gap is the constant `TOO_LARGE`, not three
+    spellings of the same words.
 - **`rules/_base.md` is a review baseline: five axes, six structural checks, the 12 smells.**
   It reads a change along the `code-review-and-quality` skill's five axes in priority order —
   correctness, security, performance, architecture, readability — and adds six structural

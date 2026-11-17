@@ -19,7 +19,7 @@ import {
   isDryRun,
 } from "./config";
 import { describeTier, runTier, type RiskTier } from "./libs/tier";
-import type { ReviewContext } from "./libs/context";
+import { TOO_LARGE, type ReviewContext } from "./libs/context";
 import type { ConventionDoc } from "./libs/conventions";
 import { FileIndex } from "./libs/fileindex";
 import type { ReviewHost } from "./libs/host";
@@ -122,7 +122,7 @@ export function coverageGaps(
         : "the model's context window, PRR_CONTEXT_TOKENS";
     out.push(`${omitted.length} files omitted from the finder context (diff over ${ceiling})`);
   }
-  const tooLarge = skipped.filter((s) => s.reason === "too large").length;
+  const tooLarge = skipped.filter((s) => s.reason === TOO_LARGE).length;
   if (tooLarge > 0) out.push(`${tooLarge} files skipped by intake as too large`);
   return out;
 }
