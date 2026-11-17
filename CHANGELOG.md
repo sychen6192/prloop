@@ -11,6 +11,14 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
 
 ### Added
 
+- **The import direction is a table, and a test holds the tree to it.** There is no import
+  cycle in this tree, and until now only by habit; `scripts/selftest-docs.ts` checked one rule
+  (no pipeline module imports `ado/`), one directory level deep. It now gives every source
+  directory the list of directories it may import at run time, and the ones it may take types
+  from only — `publish/` reads the gates' result shapes and calls nothing there — and fails on
+  an import against it, in any depth of subdirectory, and on a directory with no row. The three
+  imports that break the table today are listed in the test and compared for equality, so the
+  list can only shrink.
 - **An equivalence record, for changes that are meant to change nothing.**
   `scripts/equivalence.ts record <dir>` writes what a tree renders and sends offline — the
   demo's comments and `review.html`, the `--config` table, `--help`, and every request the

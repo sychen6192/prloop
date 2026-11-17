@@ -50,6 +50,10 @@ and closes its server in a `finally`.
   severities, categories — is not configuration and lives in `libs/taxonomy.ts`.
 - **Every model call goes through `models/runner.ts`** (concurrency, retries, streaming,
   token accounting). Never call fetch directly for model traffic.
+- **Imports point one way.** `libs/` imports only `libs/` and `config.ts`; `gates/` never
+  imports `publish/`, and `publish/` takes types from `gates/` but calls nothing there. What
+  each directory may import is one table in `scripts/selftest-docs.ts`, which fails on an
+  import against it. A new directory needs a row.
 - **The pipeline reaches Azure DevOps only through a `ReviewHost`** (`libs/host.ts`):
   `orchestrator.ts`, `gates/`, `publish/` and the rest of the pipeline import nothing from
   `ado/`. A PR run gets `ado/host.ts`, a local review `git/host.ts`, a test the in-memory
