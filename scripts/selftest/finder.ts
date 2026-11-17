@@ -4,7 +4,6 @@ import { arrayField, escapeControlCharsInStrings, parseJsonObject, salvageArrayI
 import { detectLanguage, fileKind, isNoiseFile, isReviewable } from "../../libs/lang";
 import { buildDiffPayload, buildDiffPayloads } from "../../libs/payload";
 import { loadRules, renderRules, ruleHeadings, selectRules } from "../../libs/rules";
-import { fingerprint } from "../../gates/aggregate";
 import type { AnchoredFinding, ChatRequest, FileDiff, FinderOutput } from "../../libs/types";
 import {
   BASE_SMELLS,
@@ -38,13 +37,12 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
-import { run } from "../../libs/shell";
 import { MIN_DIFF_TOKENS, diffTokenBudget, estimateTokens } from "../../libs/payload";
 import { isTestPath } from "../../libs/lang";
 import { MAX_DIFF_CHARS, parseContextTokensByModel } from "../../config";
 import { buildHunks, diffLines, renderUnifiedDiff } from "../../libs/diff";
 import { enclosingScope, hunkScope } from "../../libs/scope";
-import { check, eq, section, skip } from "./harness";
+import { check, eq, section } from "./harness";
 import { mkFile } from "./fixtures";
 
 // --- JSON parsing ---

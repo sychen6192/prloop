@@ -2,12 +2,10 @@
 import { detectLanguage, isReviewable } from "../../libs/lang";
 import { globToRegExp, loadRules, ruleHeadings, selectRules } from "../../libs/rules";
 import { CONVENTION_PATHS, frontMatter, gatherConventions, type ConventionReader } from "../../libs/conventions";
-import { load } from "../../libs/tls";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { check, eq, section } from "./harness";
-import { spec } from "./fixtures";
 
 // --- rule globs ---
 section("rule glob matching");

@@ -1,8 +1,6 @@
 // Measurement: calibration against what humans did, run stamps, golden-set evaluation,
 // benchmarks scored the way they score themselves, and the equivalence record a refactor is
 // held to.
-import { finalize, fingerprint } from "../../gates/aggregate";
-import { applyVerdicts } from "../../gates/skeptic";
 import { EXPECTED_ANCHORS, SEEDED_DEFECTS } from "../../fixtures/seeded-pr";
 import { calibrate, groupReasons, type Bucket, type CalibrationFinding } from "../calibrate";
 import {
@@ -34,7 +32,6 @@ import { canonical, canonicalTraffic, compareRecords } from "../equivalence";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { run } from "../../libs/shell";
 import { check, eq, section } from "./harness";
 
 section("calibration: joining what we published to what humans rejected");

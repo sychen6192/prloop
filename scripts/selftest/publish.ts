@@ -1,7 +1,6 @@
 // What reaches the pull request: comment rendering, the thread lifecycle, position dedupe,
 // the summary's honesty about what was posted, and review.html.
 import { FileIndex } from "../../libs/fileindex";
-import { fingerprint } from "../../gates/aggregate";
 import { openRunDir } from "../../libs/artifacts";
 import { renderSummary } from "../../publish/format";
 import { hunkRows, renderReviewHtml } from "../../publish/reviewhtml";
@@ -16,7 +15,6 @@ import { coveredByThread } from "../../publish/publish";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { run } from "../../libs/shell";
 import { check, eq, section } from "./harness";
 import { mkFile } from "./fixtures";
 

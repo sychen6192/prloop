@@ -1,7 +1,6 @@
 // Model transport edges: the opencode runner, spawning and killing processes, naming a
 // failure precisely, and the concurrency cap. The HTTP runner has its own net
 // (selftest-runner.ts).
-import type { ChatRequest } from "../../libs/types";
 import { Semaphore } from "../../libs/limit";
 import { isTransient } from "../../models/runner";
 import { badCompletion, describeBadCompletion } from "../../models/openai";

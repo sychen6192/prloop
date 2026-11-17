@@ -3,10 +3,9 @@
 // A fix that makes the tool report something new is dropped; its finding is kept.
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { splitLines } from "../libs/text";
 import { normalizePath, type FileIndex } from "../libs/fileindex";
 import { log, logVerbose } from "../libs/log";
-import { commandExists, run } from "../libs/shell";
+import { commandExists } from "../libs/shell";
 import { selectProfiles } from "../profiles";
 import type { ToolFinding, ToolSpec } from "../profiles/types";
 import type { AnchoredFinding } from "../libs/types";

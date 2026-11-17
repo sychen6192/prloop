@@ -13,9 +13,6 @@ import {
 import { parseToolOutput } from "../../profiles/parsers";
 import type { ToolSpec } from "../../profiles/types";
 import type { FileDiff } from "../../libs/types";
-import { load } from "../../libs/tls";
-import { coverageGaps } from "../../orchestrator";
-import { calibrate } from "../calibrate";
 import {
   DOTENV_PATH,
   KNOWN_KEYS,

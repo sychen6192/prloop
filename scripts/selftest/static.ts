@@ -2,7 +2,6 @@
 // the worktree the gate runs in, and the subprocesses the tools run as.
 import { cleanupAllWorktrees, isWorktreeFailure, planSetupShell, prepareWorktree } from "../../git/worktree";
 import { FileIndex } from "../../libs/fileindex";
-import { fingerprint } from "../../gates/aggregate";
 import {
   TOOL_MESSAGE_MAX_CHARS,
   TRUNCATED_MARKER,
@@ -20,9 +19,9 @@ import { selectProfiles, filesForProfile, PROFILES } from "../../profiles";
 import { categoryForRule } from "../../profiles/categories";
 import { parseTriageVerdicts, triageAndConvert } from "../../gates/triage";
 import type { ToolFinding } from "../../profiles/types";
-import type { AnchoredFinding, FileDiff, Verdict } from "../../libs/types";
+import type { AnchoredFinding, FileDiff } from "../../libs/types";
 import { buildTriagePrompt } from "../../prompts/triage";
-import { killTree, runCleanups, scrubbedEnv } from "../../libs/shell";
+import { killTree, runCleanups } from "../../libs/shell";
 import { spawn as spawnChild } from "node:child_process";
 import { PRLOOP_ROOT } from "../../config";
 import * as fs from "node:fs";

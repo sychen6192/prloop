@@ -2,7 +2,6 @@
 // findings joining the code axis, category exclusions and the dismissal store.
 import { FileIndex } from "../../libs/fileindex";
 import { finalize, findingsAgree, fingerprint, mergeToolFindings } from "../../gates/aggregate";
-import { log } from "../../libs/log";
 import { renderFindingComment } from "../../publish/format";
 import { collectDismissals } from "../../publish/harvest";
 import {
@@ -16,9 +15,7 @@ import { triageAndConvert } from "../../gates/triage";
 import type { ToolFinding } from "../../profiles/types";
 import type { PrRef, FinderOutput } from "../../libs/types";
 import type { AnchoredFinding, RawFinding } from "../../libs/types";
-import { load } from "../../libs/tls";
 import { anchorAndDedupe } from "../../gates/aggregate";
-import { calibrate } from "../calibrate";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";

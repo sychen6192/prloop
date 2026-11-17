@@ -885,7 +885,6 @@ try {
     // run cannot tell them apart from the thread. Having already recorded it, it does not
     // have to.
     const { loadOutcomes } = await import("../libs/outcomes");
-    const { currentRunDir } = await import("../libs/artifacts");
     setState({
       selfIdentityId: BOT,
       threads: [

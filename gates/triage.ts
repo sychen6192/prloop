@@ -2,7 +2,6 @@
 // the lines it is about, in batches, and what it confirms joins the code axis already anchored.
 // Deliberately fail-closed with no model configured — those findings are dropped, not posted
 // unjudged — and a triage model that fails is a failed stage, never a clean one.
-import * as path from "node:path";
 import {
   MAX_TRIAGE_ITEMS,
   TRIAGE_CONTEXT_LINES,
@@ -13,7 +12,6 @@ import { SEVERITIES, severityRank, type Severity } from "../libs/taxonomy";
 import { type FileIndex } from "../libs/fileindex";
 import { arrayField, parseJsonObject } from "../libs/json";
 import { log, logVerbose } from "../libs/log";
-import { run } from "../libs/shell";
 import type { ToolFinding } from "../profiles/types";
 import type { AnchoredFinding, ModelRunner } from "../libs/types";
 import { TRIAGE_SCHEMA } from "../models/schemas";

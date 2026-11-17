@@ -384,6 +384,9 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
     commented, the ones with no line, what the change broke elsewhere and the run notes are
     each a function that returns its lines, as the requirement section and the thread status
     already were.
+  - The compiler refuses an unused import or local (`noUnusedLocals`). The splits above left
+    eight imports behind in six modules, which nothing reported; the selftest modules had
+    carried 37 since they were split out of one file.
 - **`rules/_base.md` is a review baseline: five axes, six structural checks, the 12 smells.**
   It reads a change along the `code-review-and-quality` skill's five axes in priority order —
   correctness, security, performance, architecture, readability — and adds six structural

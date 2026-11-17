@@ -15,7 +15,7 @@ export const anchorFinding = (finding: RawFinding, files: FileDiff[]) =>
 export function mkFile(path: string, rightLines: string[], changed: number[]): FileDiff {
   const leftLines = rightLines.filter((_, i) => !changed.includes(i + 1));
   const edits = diffLines(leftLines, rightLines);
-  const { hunks, changedRightLines, changedLeftLines } = buildHunks(leftLines, rightLines, edits);
+  const { hunks, changedRightLines } = buildHunks(leftLines, rightLines, edits);
   return {
     path,
     changeType: "edit",

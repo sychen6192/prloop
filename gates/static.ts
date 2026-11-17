@@ -18,7 +18,7 @@ import {
 import { severityRank } from "../libs/taxonomy";
 import { normalizePath, type FileIndex } from "../libs/fileindex";
 import { log, logVerbose } from "../libs/log";
-import { commandExists, run } from "../libs/shell";
+import { commandExists } from "../libs/shell";
 import { filesForProfile, selectProfiles } from "../profiles";
 import type { ToolFinding } from "../profiles/types";
 import type { FileDiff, ToolEvidence } from "../libs/types";

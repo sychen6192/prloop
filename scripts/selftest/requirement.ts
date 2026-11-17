@@ -3,7 +3,6 @@
 import { FileIndex } from "../../libs/fileindex";
 import { htmlToText } from "../../libs/html";
 import { renderConventions } from "../../libs/conventions";
-import { log } from "../../libs/log";
 import { renderSummary } from "../../publish/format";
 import { buildRequirementPrompt } from "../../prompts/requirement";
 import { validateFinding } from "../../gates/finder";
@@ -20,10 +19,8 @@ import { REQUIREMENT_SYSTEM } from "../../prompts/requirement";
 import { buildReqDisputePrompt } from "../../prompts/skeptic";
 import { extractCriteria, splitCriteria, unmetCriteria } from "../../libs/criteria";
 import type { CriterionCheck, ReqVerdict, RequirementResult, WorkItem } from "../../libs/types";
-import * as path from "node:path";
-import { run } from "../../libs/shell";
 import { check, eq, section } from "./harness";
-import { mkFile, spec } from "./fixtures";
+import { mkFile } from "./fixtures";
 
 // --- work item HTML ---
 section("Work Item HTML to plain text");
