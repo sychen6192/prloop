@@ -517,6 +517,10 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
 
 ### Fixed
 
+- **A diff cut off by the model's context window is reported as that.** The reason a review is
+  incomplete, which is the status headline, blamed `PRR_MAX_DIFF_CHARS` whichever ceiling had
+  left files out of the finders' context. It names the context window (`PRR_CONTEXT_TOKENS`)
+  when that was the bound, and both when the fleet was bound both ways.
 - **The requirement axis no longer reports more than it knows, in two places.** The summary
   said "All N acceptance criteria are implemented" whenever none was unmet, counting the ones
   that could not be verified — including a satisfied verdict demoted because its evidence quote

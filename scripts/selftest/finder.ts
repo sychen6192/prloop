@@ -254,6 +254,17 @@ section("coverage: files the finder never saw make the review incomplete");
   check("finder-context omission names the count and the knob",
     gaps[0]!.startsWith("2 files omitted from the finder context") && gaps[0]!.includes("PRR_MAX_DIFF_CHARS"));
   eq("intake skips count only too-large files, never binaries or lockfiles", gaps[1], "1 files skipped by intake as too large");
+  // The reason is the status headline. It named PRR_MAX_DIFF_CHARS whichever ceiling had cut
+  // the diff, so an operator bound by the model's context window raised the wrong setting.
+  eq(
+    "a diff cut by the context window names that, not the character ceiling",
+    coverageGaps(["/a.ts"], [], true, new Set(["tokens" as const]))[0],
+    "1 files omitted from the finder context (diff over the model's context window, PRR_CONTEXT_TOKENS)",
+  );
+  check(
+    "a fleet bound both ways names both",
+    coverageGaps(["/a.ts"], [], true, new Set(["chars" as const, "tokens" as const]))[0]!.includes("PRR_MAX_DIFF_CHARS or the model's context window"),
+  );
   eq("nothing unread -> no gap", coverageGaps([], [{ path: "/logo.png", reason: "binary" }], true), []);
   eq("PRR_STRICT_COVERAGE=0 reports none", coverageGaps(["/a.ts"], skipped, false), []);
 }

@@ -106,11 +106,20 @@ export function coverageGaps(
   omitted: string[],
   skipped: Array<{ path: string; reason: string }>,
   strict: boolean,
+  // Which ceiling cut the finders' diffs off (FinderOutput.bound). The reason used to name
+  // PRR_MAX_DIFF_CHARS whichever it was, and it is the status headline: an operator whose
+  // model's context window was the bound raised a setting that was not the one in the way.
+  bounds: ReadonlySet<"chars" | "tokens"> = new Set(),
 ): string[] {
   if (!strict) return [];
   const out: string[] = [];
   if (omitted.length > 0) {
-    out.push(`${omitted.length} files omitted from the finder context (diff over PRR_MAX_DIFF_CHARS)`);
+    const ceiling = !bounds.has("tokens")
+      ? "PRR_MAX_DIFF_CHARS"
+      : bounds.has("chars")
+        ? "PRR_MAX_DIFF_CHARS or the model's context window, PRR_CONTEXT_TOKENS"
+        : "the model's context window, PRR_CONTEXT_TOKENS";
+    out.push(`${omitted.length} files omitted from the finder context (diff over ${ceiling})`);
   }
   const tooLarge = skipped.filter((s) => s.reason === "too large").length;
   if (tooLarge > 0) out.push(`${tooLarge} files skipped by intake as too large`);
@@ -664,6 +673,7 @@ function incompleteReasons(
   finderErrors: Array<{ model: string; error: string }>,
   outcomes: SkepticOutcome[],
   omitted: string[],
+  bounds: ReadonlySet<"chars" | "tokens">,
 ): string[] {
   const { ctx, stageFailures } = review;
   const incomplete: string[] = [...stageFailures];
@@ -674,7 +684,7 @@ function incompleteReasons(
     0,
   );
   if (deadSkeptics > 0) incomplete.push(`${deadSkeptics} findings whose verifier failed`);
-  incomplete.push(...coverageGaps(omitted, ctx.skipped, STRICT_COVERAGE));
+  incomplete.push(...coverageGaps(omitted, ctx.skipped, STRICT_COVERAGE, bounds));
   return incomplete;
 }
 
@@ -836,7 +846,8 @@ export async function runReview(opts: ReviewRunOptions): Promise<ReviewRunResult
   }
   if (req.error) unreviewed.push(`requirement axis (${req.error})`);
 
-  const incomplete = incompleteReasons(review, req, finderErrors, outcomes, omitted);
+  const bounds = new Set(outputs.flatMap((o) => (o.bound ? [o.bound] : [])));
+  const incomplete = incompleteReasons(review, req, finderErrors, outcomes, omitted, bounds);
 
   const publishResult = await timed("publish", publish(
     host,
