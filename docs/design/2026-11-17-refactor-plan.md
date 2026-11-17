@@ -1,8 +1,9 @@
 # Refactor plan, round 3: structure, measured against how other reviewers are built
 
 Date: 2026-11-17
-Status: **in progress** — §10 records, item by item, what was built and where it departs from
-the text below. Items are numbered R1–R16 and defects D1–D6, so they cannot be confused with
+Status: **partly implemented** — R1–R9, R11, the first part of R12 and all six defects, in the
+commits after the one that added this file. R10, the rest of R12 and R13–R16 are not started.
+§10 records, item by item, what was built and where it departs from the text below. Items are numbered R1–R16 and defects D1–D6, so they cannot be confused with
 the lettered items of the [2026-09-15 plan](./2026-09-15-improvement-plan.md) or the numbered
 items of the [2026-09-28 plan](./2026-09-28-improvement-plan.md), both fully shipped.
 
@@ -254,7 +255,53 @@ against the code first, fixed in its own commit with a test, and named in the CH
 
 ## 10. Where the implementation departs from this plan
 
-Filled in as each item lands.
+Everything not listed here was built as written. Every structural commit (R1–R9, R11, R12)
+passed `npm run check` on its own and left the equivalence record identical to the one taken
+at the commit that added R1: 8 files, 476 requests, byte for byte.
+
+**Built**
+
+- **R1.** As written. The recorder lives in `scripts/fakes/server.ts` behind
+  `SELFTEST_TRAFFIC_FILE`, which only `scripts/equivalence.ts` sets. An independent recorder —
+  a preload outside the repository — confirmed that the commit adding R1 itself changed no
+  request against `446df1f`.
+- **R2.** As written, plus one rule the plan did not list: nothing but `models/runner.ts` may
+  import a model adapter (added with R8, when the adapter became importable on its own). The
+  exception list is empty as of R6.
+- **R3, R4, R5.** As written. No re-exports: every importer reads each name from its new
+  module, so a name has one path.
+- **R6.** `batch.ts` and `renderConventions` moved. **`libs/tier.ts` and `libs/suppression.ts`
+  did not**: `publish/format.ts` calls `describeTier`, so moving it into `gates/` would have
+  created the run-time import from `publish/` that R4 had just removed, and `suppression.ts`
+  is a pure function over a line of text. The audit's claim here did not survive the check.
+- **R7, R8, R9.** As written. `gates/static.ts` 1,210 → 419 lines, `models/runner.ts` 866 →
+  180 (the adapter, `models/openai.ts`, is 692), `publish/lifecycle.ts` 530 → 166. Two
+  comments under `prompts/` still name `gates/static.ts`; they were left, because editing
+  them changes the prompts hash (§7).
+- **R11.** `runReview` 528 → 157 lines over thirteen phase functions and one read-only scope.
+  The plan said "about 70 lines"; the schedule keeps the comments that explain an *order* (why
+  the requirement axis starts first, why triage starts before anchoring), and those are most
+  of the difference. Every string literal of the old function is in the new file and no
+  others, checked mechanically.
+- **R12, in part.** `renderSummary` 258 → 41 lines.
+- **D1–D6.** All six confirmed against the code and fixed, each with a test, in four commits.
+  D2 was milder than reported: a missing `criteria` array made every criterion
+  "not verifiable", not "zero verdicts" — still exit 0 from a model that had not answered.
+  D6 has no test of its own; the cleanup it registers is the one `loop.ts` uses, which the
+  interrupt test in the end-to-end net covers.
+
+**Not started**
+
+- **R10** (`libs/shell.ts`) — optional in the plan.
+- **The rest of R12**: `runStaticGate` (316 lines), `publish` (266), `triageAndConvert` (192),
+  `runSkeptic` (170). These are now the four longest functions outside `scripts/`.
+- **R13–R16** (fingerprints, the `runs/` layout, the shared intake policy, mechanical
+  duplicates and stale comments). The stale comment in `batch.ts` that still lists token
+  totals as per-process state is among them.
+
+The audit's first candidate — shared selftest fixtures (`mkCtx`, an empty aggregate, one
+`tsxCli()`) — was not taken into the plan and was not needed: the moves cost one import line
+per test file, done mechanically. It stays a reasonable clean-up of its own.
 
 ---
 
