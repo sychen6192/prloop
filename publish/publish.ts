@@ -17,6 +17,7 @@ import { collectDismissals, collectFinalOutcomes, collectOutcomes, tallyThreads,
 import { watermarkFor, type WatermarkDecision } from "./resume";
 import { renderFindingComment, renderSummary, type SummaryInput } from "./format";
 import type { ReviewContext } from "../libs/context";
+import { errorMessage } from "../libs/errors";
 
 export interface PublishResult {
   summaryThreadId?: number;
@@ -325,7 +326,7 @@ async function postFindings(
       result.posted.push(f);
       seen.add(f.fingerprint);
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
+      const msg = errorMessage(e);
       log(`[FAIL] Could not create comment ${f.file}:${f.anchor.startLine}: ${msg}`);
       // The status is kept, not just stringified: whether this rejection can ever succeed
       // again is what decides if the run may advance the resume point (watermarkFor).
@@ -400,7 +401,7 @@ async function writeSummary(
     log(`Created summary comment (thread ${t.id})`);
     return t.id;
   } catch (e) {
-    log(`[FAIL] Summary comment failed: ${e instanceof Error ? e.message : String(e)}`);
+    log(`[FAIL] Summary comment failed: ${errorMessage(e)}`);
     return undefined;
   }
 }
@@ -459,7 +460,7 @@ export async function publish(
       await host.postStatus(outcome.state, outcome.description, { iterationId: ctx.iteration.id });
       log(`Reported PR status: ${outcome.state} (${outcome.description})`);
     } catch (e) {
-      log(`[FAIL] PR status report failed: ${e instanceof Error ? e.message : String(e)}`);
+      log(`[FAIL] PR status report failed: ${errorMessage(e)}`);
       // Named, not just logged. The gate on the PR now shows whatever an earlier run left
       // there — on a re-run of the same iteration, quite possibly a green one — and the
       // exit code is the only thing left that can say the check was never updated.
@@ -486,7 +487,7 @@ export async function publish(
   try {
     [threads, selfId] = await Promise.all([host.threads(), host.selfId()]);
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
+    const msg = errorMessage(e);
     log(`[FAIL] Could not read the PR's existing comments: ${msg}`);
     log("Posting nothing: without them every comment would be a duplicate and the summary a second one");
     for (const f of findings) result.failed.push({ finding: f, error: `not attempted: ${msg}` });

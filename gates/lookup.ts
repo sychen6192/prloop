@@ -15,7 +15,7 @@
 // it is: a comment in a caller is as able to address the model as the diff is.
 import { normalizePath } from "../libs/fileindex";
 import { run } from "../libs/shell";
-import { splitLines } from "../libs/text";
+import { splitLines, escapeRegExp } from "../libs/text";
 import type { FileDiff } from "../libs/types";
 import { fenceUntrusted } from "../prompts/untrusted";
 
@@ -57,7 +57,6 @@ const KEYWORDS = new Set(
   ).split(" "),
 );
 
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const CONTROL = /^\s*(?:return|await|new|yield|throw|if|else|elif|while|for|case|when|assert|print|not|and|or)\b/;
 
 /**
@@ -87,7 +86,7 @@ export function namesIn(lines: readonly string[]): string[] {
 /** Whether a line declares `name`: a function, a type, a field, a variable, an attribute. */
 export function declares(line: string, name: string): boolean {
   if (CONTROL.test(line)) return false;
-  const n = escape(name);
+  const n = escapeRegExp(name);
   const code = line.replace(/\s*(?:\/\/|#).*$/, "");
   return (
     // function foo / def foo / class Foo / val foo / let foo …
@@ -108,7 +107,7 @@ export function declares(line: string, name: string): boolean {
 export function imports(line: string, name: string): boolean {
   return (
     /^\s*(?:import|from|using|use|#include|require|export\s+\{|(?:const|let|var)\s*\{)/.test(line) &&
-    new RegExp(`(?<![\\w$])${escape(name)}(?![\\w$])`).test(line)
+    new RegExp(`(?<![\\w$])${escapeRegExp(name)}(?![\\w$])`).test(line)
   );
 }
 
@@ -124,7 +123,7 @@ export function codeOf(line: string): string {
     .replace(/^\s*(?:\/\*|\*).*$/, "");
 }
 
-const calls = (line: string, name: string) => new RegExp(`(?<![\\w$])${escape(name)}\\s*\\(`).test(line);
+const calls = (line: string, name: string) => new RegExp(`(?<![\\w$])${escapeRegExp(name)}\\s*\\(`).test(line);
 
 interface Hit {
   path: string;

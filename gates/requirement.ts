@@ -30,6 +30,7 @@ import { REQ_VERDICTS } from "../libs/types";
 import { REQUIREMENT_SCHEMA } from "../models/schemas";
 import { REQUIREMENT_SYSTEM, buildRequirementPrompt } from "../prompts/requirement";
 import { hash12 } from "../libs/hash";
+import { errorMessage } from "../libs/errors";
 
 const VALID_VERDICT = new Set<string>(REQ_VERDICTS);
 
@@ -155,7 +156,7 @@ export async function runRequirementGate(
   try {
     linked = await input.requirements();
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
+    const msg = errorMessage(e);
     log(`[WARN] Failed to fetch work items: ${msg}`);
     return { result: { workItems: [], criteria: [], extras: [], error: msg } };
   }

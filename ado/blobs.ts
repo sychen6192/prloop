@@ -26,8 +26,9 @@ function looksBinary(buf: Buffer): boolean {
 // Blobs are content-addressed, so a cached one can never be stale. The cache exists for the
 // requirement axis: an incremental review reads the pull request twice, this push for the
 // code axis and the whole PR for the requirement axis, and every file the push touched has
-// the same new blob in both. Bounded by bytes because a --batch process reviews PR after PR,
-// and oldest-first because a later PR shares least with the earliest.
+// the same new blob in both. Bounded by bytes and evicted oldest-first. The bound was sized
+// for a --batch process that reviewed pull request after pull request; each is its own child
+// process now (batch.ts), so what it caps today is one pull request's blobs.
 const CACHE_MAX_BYTES = 64_000_000;
 const cache = new Map<string, BlobContent>();
 let cachedBytes = 0;

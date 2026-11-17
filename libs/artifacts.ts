@@ -9,6 +9,7 @@ import { RUNS_DIR, RUNS_KEEP, RUNS_MAX_AGE_DAYS } from "../config";
 import { attachLogSink } from "./log";
 import { redactSecrets } from "./redact";
 import type { PrRef } from "./types";
+import { errorMessage } from "./errors";
 
 export interface RunDir {
   dir: string;
@@ -118,7 +119,7 @@ function pruneIterations(prDir: string, justCreated: string): void {
       console.log(`Pruned ${removed} old run director${removed === 1 ? "y" : "ies"} in ${prDir}`);
     }
   } catch (e) {
-    console.error(`[WARN] could not prune old runs in ${prDir}: ${e instanceof Error ? e.message : e}`);
+    console.error(`[WARN] could not prune old runs in ${prDir}: ${errorMessage(e)}`);
   }
 }
 
@@ -241,7 +242,7 @@ export function openRunDir(dir: string, tee = false): RunDir {
     try {
       fs.writeFileSync(path.join(dir, name), redactSecrets(content));
     } catch (e) {
-      console.error(`[WARN] could not write artifact ${name}: ${e instanceof Error ? e.message : e}`);
+      console.error(`[WARN] could not write artifact ${name}: ${errorMessage(e)}`);
     }
   };
   if (tee) {
@@ -275,7 +276,7 @@ function appender<T>(file: string, render: (item: T) => string): (item: T) => vo
       fs.appendFileSync(file, render(item));
     } catch (e) {
       broken = true;
-      console.error(`[WARN] could not write ${path.basename(file)}: ${e instanceof Error ? e.message : e}`);
+      console.error(`[WARN] could not write ${path.basename(file)}: ${errorMessage(e)}`);
     }
   };
 }
@@ -300,15 +301,6 @@ export function createRunDir(ref: PrRef, iterationId: number): RunDir {
   return dir;
 }
 
-/**
- * Where a run that died before it had a run directory records what killed it.
- *
- * One fixed directory per PR, overwritten, for the same two reasons as `skipped/`: a nightly
- * job failing on a revoked PAT would otherwise leave a timestamped directory every night, and
- * if those counted toward PRR_RUNS_KEEP they would evict that PR's last real review — a week
- * of auth failures erasing the review anyone would want to look at. The only question this
- * answers is "why did the last run die", and only the latest answer is the current one.
- */
 /**
  * The result.json a child run left behind, found by walking the PR's own directory.
  *
@@ -347,6 +339,15 @@ export function latestResult(ref: PrRef, notBefore: number): Record<string, unkn
   return best?.value;
 }
 
+/**
+ * Where a run that died before it had a run directory records what killed it.
+ *
+ * One fixed directory per PR, overwritten, for the same two reasons as `skipped/`: a nightly
+ * job failing on a revoked PAT would otherwise leave a timestamped directory every night, and
+ * if those counted toward PRR_RUNS_KEEP they would evict that PR's last real review — a week
+ * of auth failures erasing the review anyone would want to look at. The only question this
+ * answers is "why did the last run die", and only the latest answer is the current one.
+ */
 export function createFatalRunDir(ref: PrRef): RunDir {
   return openRunDir(path.join(prDir(ref), "fatal"), true);
 }

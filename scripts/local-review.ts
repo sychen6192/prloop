@@ -26,6 +26,7 @@ import { createRunner } from "../models/runner";
 import { exitCodeFor, runReview } from "../orchestrator";
 import { cleanupAllWorktrees } from "../git/worktree";
 import { onInterrupt, run } from "../libs/shell";
+import { errorMessage } from "../libs/errors";
 
 function usage(): never {
   console.error(`Usage:
@@ -160,7 +161,7 @@ async function main() {
 }
 
 main().catch(async (e) => {
-  console.error(`FATAL: ${e instanceof Error ? e.message : String(e)}`);
+  console.error(`FATAL: ${errorMessage(e)}`);
   // The worktree a crashed review left standing, as loop.ts's fatal path removes it.
   await cleanupAllWorktrees();
   process.exit(1);

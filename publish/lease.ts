@@ -35,6 +35,7 @@ import { RUN_LEASE_MS } from "../config";
 import { isSelfIdentity, type ReviewHost, type Thread } from "../libs/host";
 import { log, logVerbose } from "../libs/log";
 import { readMarkers, runMarker, setRunMarker } from "./markers";
+import { errorMessage } from "../libs/errors";
 
 /**
  * This process, as it appears on the wire. Random rather than derived from the host: the one
@@ -114,7 +115,7 @@ export async function claimRunLease(host: ReviewHost, now: number = Date.now()):
   try {
     [threads, selfId] = await Promise.all([host.threads(), host.selfId()]);
   } catch (e) {
-    log(`[WARN] could not read the run lease: ${e instanceof Error ? e.message : String(e)} — reviewing anyway`);
+    log(`[WARN] could not read the run lease: ${errorMessage(e)} — reviewing anyway`);
     return { acquired: true };
   }
 
@@ -148,7 +149,7 @@ export async function claimRunLease(host: ReviewHost, now: number = Date.now()):
   try {
     await host.updateComment(summary.threadId, summary.commentId, setRunMarker(summary.body, marker));
   } catch (e) {
-    log(`[WARN] could not take the run lease: ${e instanceof Error ? e.message : String(e)} — reviewing anyway`);
+    log(`[WARN] could not take the run lease: ${errorMessage(e)} — reviewing anyway`);
     return { acquired: true };
   }
 
@@ -166,7 +167,7 @@ export async function claimRunLease(host: ReviewHost, now: number = Date.now()):
   } catch (e) {
     // The write is already on the PR; not being able to confirm it is not a reason to
     // abandon a review, only a reason to say the confirmation did not happen.
-    logVerbose(`Could not confirm the run lease: ${e instanceof Error ? e.message : String(e)}`);
+    logVerbose(`Could not confirm the run lease: ${errorMessage(e)}`);
   }
 
   logVerbose(`Holding the run lease as ${RUN_ID}`);
@@ -216,7 +217,7 @@ export async function releaseRunLease(host: ReviewHost, lease: LeaseHandle | und
     // Best effort by design. A lease nobody released expires on its own, which is the
     // failure mode the window exists to bound; turning that into a failed run would redden
     // a cron over a review that actually succeeded.
-    logVerbose(`Could not release the run lease: ${e instanceof Error ? e.message : String(e)}`);
+    logVerbose(`Could not release the run lease: ${errorMessage(e)}`);
   }
 }
 

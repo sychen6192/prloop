@@ -18,6 +18,7 @@ export { HTTP_PROXY, HTTPS_PROXY, NO_PROXY };
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { errorMessage } from "./errors";
 // Derived from package.json so the UA can never drift from the released version again.
 const pkgVersion = (() => {
   try {
@@ -136,7 +137,7 @@ export function dispatcherFor(url: string): Dispatcher | undefined {
       );
       logVerbose(`Using proxy: ${redactProxy(proxy)}`);
     } catch (e) {
-      logVerbose(`Unparsable proxy config (${redactProxy(proxy)}): ${e instanceof Error ? e.message : String(e)}`);
+      logVerbose(`Unparsable proxy config (${redactProxy(proxy)}): ${errorMessage(e)}`);
       cache.set(proxy, undefined);
     }
   }

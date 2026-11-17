@@ -407,6 +407,11 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
   - The digest every identity is cut from — SHA-1, first 12 hex — is `hash12` in
     `libs/hash.ts`. It was spelled out in five modules; a test keeps it to one. What each
     identity hashes stays with its owner, because the recipes differ on purpose.
+  - Three smaller things have one copy each: `errorMessage` (`libs/errors.ts`) for what a
+    caught value says, written out at sixty catch sites; one ranking comparator for candidates
+    and survivors in `gates/aggregate.ts`; one `escapeRegExp` in `libs/text.ts`. Five comments
+    that described state or code which has since moved now describe what is there — the
+    `batch.ts` header still listed token totals as per-process state.
 - **`rules/_base.md` is a review baseline: five axes, six structural checks, the 12 smells.**
   It reads a change along the `code-review-and-quality` skill's five axes in priority order —
   correctness, security, performance, architecture, readability — and adds six structural

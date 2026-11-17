@@ -45,6 +45,7 @@ import { AdoError, AdoTooLargeError, diagnose, exceedsMaxBytes } from "../../ado
 import { AUTH_SCOPE_HINT, azOnPath } from "../../ado/auth";
 import { isFileMissing } from "../../ado/conventions";
 import { check, eq, section, skip } from "./harness";
+import { errorMessage } from "../../libs/errors";
 
 // --- URL parsing ---
 section("PR URL parsing");
@@ -309,7 +310,7 @@ section("config SSOT: registry, readers, .env.example and the README settings ta
   try {
     declare("PRR_FINDER_MODELS", "csv", { section: "Model endpoint", description: "again" });
   } catch (e) {
-    twice = e instanceof Error ? e.message : String(e);
+    twice = errorMessage(e);
   }
   check("a knob cannot be declared twice", twice.includes("PRR_FINDER_MODELS is declared twice"), twice);
   const sections = KNOWN_KEYS.map((k) => k.section).filter((sec, i, all) => i === 0 || all[i - 1] !== sec);

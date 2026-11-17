@@ -14,6 +14,7 @@ import { parsePrUrl, prBase } from "../ado/client";
 import { HTTPS_PROXY, HTTP_PROXY, USER_AGENT, bypassesProxy, dispatcherFor, fetch, proxySummary, redactProxy } from "../libs/proxy";
 import { commandExists, run } from "../libs/shell";
 import { AZ_BIN } from "../config";
+import { errorMessage } from "../libs/errors";
 
 // api-versions worth trying, newest first. Cloud speaks 7.1; on-prem tops out lower
 // depending on the server release.
@@ -74,7 +75,7 @@ async function rawGet(url: string, header: string): Promise<void> {
       console.log(`  first 300 chars of response: ${body.slice(0, 300)}`);
     }
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
+    const msg = errorMessage(e);
     const code = (e as { cause?: { code?: string } })?.cause?.code ?? "";
     line("connection failed", `${msg}${code ? ` (${code})` : ""}`);
   }
@@ -524,7 +525,7 @@ async function main() {
       console.log("  ⚠️  PAT contains whitespace, usually a newline or space picked up when copying.");
     }
   } catch (e) {
-    line("auth failed", e instanceof Error ? e.message : String(e));
+    line("auth failed", errorMessage(e));
     process.exit(1);
   }
 
@@ -550,7 +551,7 @@ async function main() {
       console.log(`  api-version=${v.padEnd(4)} → ${res.status} ${res.statusText}${ok ? "  ✅" : ""}`);
       if (ok) working.push(v);
     } catch (e) {
-      console.log(`  api-version=${v.padEnd(4)} → connection failed: ${e instanceof Error ? e.message : String(e)}`);
+      console.log(`  api-version=${v.padEnd(4)} → connection failed: ${errorMessage(e)}`);
     }
   }
 
@@ -586,6 +587,6 @@ async function main() {
 }
 
 main().catch((e) => {
-  console.error(`FATAL: ${e instanceof Error ? e.message : String(e)}`);
+  console.error(`FATAL: ${errorMessage(e)}`);
   process.exit(1);
 });

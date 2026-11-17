@@ -23,6 +23,7 @@ import type { AnchoredFinding, FileDiff } from "../libs/types";
 import type { ReviewContext } from "../libs/context";
 import type { SummaryInput } from "../publish/format";
 import { capture, check, eq, report, section } from "./selftest/harness";
+import { errorMessage } from "../libs/errors";
 
 let runsDir = "";
 const ado = await fakeAdo();
@@ -817,7 +818,7 @@ try {
     try {
       await resolveLastReviewedIteration(host);
     } catch (e) {
-      threw = e instanceof Error ? e.message : String(e);
+      threw = errorMessage(e);
     }
     check("an unreadable PR fails the run rather than silently reviewing everything", threw !== "", "it resolved");
     check("...naming --since auto, so the message says which decision was lost", threw.includes("--since auto"), threw);

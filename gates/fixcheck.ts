@@ -13,6 +13,7 @@ import { sanitizeToolMessage } from "../prompts/untrusted";
 import { baselineKey, newAtHead } from "./baseline";
 import { execTool, projectDirsFor, workdirPath } from "./toolrun";
 import { classifyWorkdirContent, readLinesOrUndefined } from "./workdir";
+import { errorMessage } from "../libs/errors";
 
 export interface FixCheck {
   finding: AnchoredFinding;
@@ -115,7 +116,7 @@ export async function checkFixes(
         ...(first ? { broke: `${first.t.ruleId || spec.name} at ${first.wp}:${first.t.line}: ${sanitizeToolMessage(first.t.message, 160)}` } : {}),
       });
     } catch (e) {
-      logVerbose(`static: could not check the fix for ${f.file}:${anchor.startLine} with ${spec.name}: ${e instanceof Error ? e.message : String(e)}`);
+      logVerbose(`static: could not check the fix for ${f.file}:${anchor.startLine} with ${spec.name}: ${errorMessage(e)}`);
     }
   }
   if (out.length > 0) {

@@ -55,6 +55,7 @@ import {
   type RunArtifacts,
   type Stage,
 } from "./evaluate";
+import { errorMessage } from "../libs/errors";
 
 // ─── The suite: one format for every benchmark ──────────────────────────────
 
@@ -100,7 +101,6 @@ const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const posInt = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : undefined);
 const sha = (text: string | Buffer) => createHash("sha1").update(text).digest("hex");
-const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 const GITHUB_PR = /^https?:\/\/github\.com\/([^/\s]+)\/([^/\s]+)\/pull\/(\d+)/i;
 const GITHUB_COMMIT = /^https?:\/\/github\.com\/([^/\s]+)\/([^/\s]+)\/commit\/([0-9a-f]{7,40})\b/i;
@@ -519,7 +519,7 @@ async function runCommand(suitePath: string, outDir: string, opts: RunOptions): 
       repoDir = c.unresolved ? "" : await ensureClone(opts.reposDir, c.repo);
       resolved = await resolveCase(repoDir, c);
     } catch (e) {
-      resolved = { unresolved: msg(e) };
+      resolved = { unresolved: errorMessage(e) };
       repoDir = "";
     }
     if ("unresolved" in resolved) {
@@ -764,7 +764,7 @@ export async function scoreRun(
       confirmed = new Map(pairs);
       score.judged = matchRun(c.references, cands, (r) => confirmed?.get(r.id) ?? []);
     } catch (e) {
-      score.judgeError = msg(e);
+      score.judgeError = errorMessage(e);
     }
   }
 
@@ -1341,7 +1341,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   main().then(
     (code) => process.exit(code),
     (e) => {
-      console.error(`FATAL: ${msg(e)}`);
+      console.error(`FATAL: ${errorMessage(e)}`);
       process.exit(1);
     },
   );

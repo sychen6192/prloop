@@ -12,6 +12,7 @@
 // the change touched is not read into the prompt at all.
 import { normalizePath } from "./fileindex";
 import { anyPathMatches as matchesAny, parseGlobList } from "./rules";
+import { errorMessage } from "./errors";
 
 /** Documents that apply to the whole repository, read in this order. */
 export const CONVENTION_PATHS = [
@@ -122,7 +123,7 @@ export async function gatherConventions(
     try {
       return await fn();
     } catch (err) {
-      failures.push(`${what}: ${err instanceof Error ? err.message : String(err)}`);
+      failures.push(`${what}: ${errorMessage(err)}`);
       return fallback;
     }
   };

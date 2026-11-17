@@ -9,7 +9,8 @@
 // The reader's `cat=([a-z-]+)` was the dangerous half: nothing tied that character class to
 // FINDING_CATEGORIES, so a category outside it would have parsed as "no category", which
 // postedPositions turns into `axis: undefined` — read downstream as "blocks both axes",
-// the requirement-thread-swallows-a-code-finding leak publish.ts:57-62 exists to prevent.
+// the requirement-thread-swallows-a-code-finding leak publish.ts's coveredByThread exists to
+// prevent.
 // Silent, and invisible to the regression net, because the fixtures were built with the
 // writer. So the reader now derives from the category list instead of guessing at its
 // shape, and the selftest asserts against literal bytes rather than against the writer.

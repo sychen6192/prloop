@@ -257,12 +257,7 @@ export function anchorAndDedupe(outputs: FinderOutput[], index: FileIndex): Anch
   }
 
   // Rank: severity, then how many models independently found it, then confidence.
-  merged.sort((a, b) => {
-    const s = severityRank(a.severity) - severityRank(b.severity);
-    if (s !== 0) return s;
-    if (a.sources.length !== b.sources.length) return b.sources.length - a.sources.length;
-    return b.confidence - a.confidence;
-  });
+  merged.sort(byRank);
 
   if (excluded > 0) {
     log(`anchoring: ${excluded} findings dropped, category excluded by config (${[...excludedCats].join(", ")})`);
@@ -347,6 +342,14 @@ function laneOf(f: AnchoredFinding): "silenced" | "pre-existing" | undefined {
   return undefined;
 }
 
+/** Worst first: severity, then how many models independently found it, then confidence. */
+function byRank(a: AnchoredFinding, b: AnchoredFinding): number {
+  const s = severityRank(a.severity) - severityRank(b.severity);
+  if (s !== 0) return s;
+  if (a.sources.length !== b.sources.length) return b.sources.length - a.sources.length;
+  return b.confidence - a.confidence;
+}
+
 /** The code axis of a run that reviewed nothing: no findings, every count zero. */
 export function emptyAggregate(): AggregateResult {
   return {
@@ -411,12 +414,7 @@ export function finalize(
   // have downgraded severities after it ran, and tool findings are appended at the tail
   // regardless of severity — without this, a critical tsc fact can be capped out by ten
   // mediums that outranked it only by arrival order.
-  survivors = [...survivors].sort((a, b) => {
-    const s = severityRank(a.severity) - severityRank(b.severity);
-    if (s !== 0) return s;
-    if (a.sources.length !== b.sources.length) return b.sources.length - a.sources.length;
-    return b.confidence - a.confidence;
-  });
+  survivors = [...survivors].sort(byRank);
 
   const corroborated: AnchoredFinding[] = [];
   const uncorroborated: AnchoredFinding[] = [];

@@ -16,6 +16,7 @@ import { ADO_API_VERSION } from "../config";
 import { adoGet } from "./client";
 import { log, logVerbose } from "../libs/log";
 import type { PrRef } from "../libs/types";
+import { errorMessage } from "../libs/errors";
 
 interface ConnectionData {
   authenticatedUser?: { id?: string };
@@ -71,7 +72,7 @@ export function selfIdentityId(ref: PrRef): Promise<string | undefined> {
       return id.toLowerCase();
     } catch (e) {
       log(
-        `[WARN] could not read prloop's own identity (${e instanceof Error ? e.message : String(e)}); ` +
+        `[WARN] could not read prloop's own identity (${errorMessage(e)}); ` +
           "comments carrying prloop's markers are trusted on the markers alone. See SECURITY.md.",
       );
       return undefined;

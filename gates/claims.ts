@@ -17,6 +17,8 @@ import { log, logVerbose } from "../libs/log";
 import { run } from "../libs/shell";
 import type { AnchoredFinding, SkepticOutcome } from "../libs/types";
 import { codeOf, declares, grepRepo, imports, type LookupSource } from "./lookup";
+import { errorMessage } from "../libs/errors";
+import { escapeRegExp } from "../libs/text";
 
 /** The verifier name a contradiction is recorded under. */
 export const CLAIM_CHECKER = "claim-check";
@@ -37,8 +39,7 @@ const PACKAGE_SCOPED = new Set(["java", "go", "kotlin", "scala", "csharp", "fsha
 const TYPE_SCOPE = /^(?:[\w@]+\s+)*?(?:class|interface|struct|enum|record|object|module|namespace|impl|trait|protocol|extension|type)\b/;
 const GIT_TIMEOUT_MS = 20_000;
 
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const mentions = (line: string, name: string) => new RegExp(`(?<![\\w$])${escape(name)}(?![\\w$])`).test(codeOf(line));
+const mentions = (line: string, name: string) => new RegExp(`(?<![\\w$])${escapeRegExp(name)}(?![\\w$])`).test(codeOf(line));
 const dirOf = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
 const clip = (s: string) => {
   const t = s.trim().replace(/\s+/g, " ");
@@ -212,7 +213,7 @@ export async function checkClaims(findings: readonly AnchoredFinding[], index: F
           break;
       }
     } catch (e) {
-      logVerbose(`claims: could not check ${f.file}:${f.anchor?.startLine} (${e instanceof Error ? e.message : String(e)}); kept`);
+      logVerbose(`claims: could not check ${f.file}:${f.anchor?.startLine} (${errorMessage(e)}); kept`);
     }
     if (found) {
       out.push({ ...found, quote: clip(found.quote) });

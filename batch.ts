@@ -6,12 +6,12 @@
 // code away. A cron that discards the one signal the tool produces is a cron nobody reads.
 //
 // One CHILD PROCESS per pull request, not an in-process loop, and that is a constraint rather
-// than a preference: per-run state is module-global in four places — token totals in
-// models/runner.ts, the clock and the log sink in libs/log.ts, the call sink in
-// libs/artifacts.ts, and PRR_DRY_RUN, which the CLI exports into process.env. A second review
-// in the same process would inherit the first one's token count, write into the first one's
-// run directory and log under the first one's clock. Making all four per-run is a much larger
-// change than this one, and it would buy nothing a child process does not already give.
+// than a preference: per-run state is module-global in three places — the clock and the log
+// sink in libs/log.ts, the call sink and the current run directory in libs/artifacts.ts, and
+// PRR_DRY_RUN, which the CLI exports into process.env. A second review in the same process
+// would write into the first one's run directory and log under the first one's clock. (Token
+// totals were a fourth; they are the runner's own now.) Making all three per-run is a much
+// larger change than this one, and it would buy nothing a child process does not already give.
 //
 // Sequential unless PRR_BATCH_PARALLEL says otherwise, and then never at N times the endpoint's
 // size. The only throttles prloop has are PRR_LLM_CONCURRENCY and PRR_ADO_CONCURRENCY, and
@@ -28,6 +28,7 @@ import { parsePrUrl } from "./ado/client";
 import { latestResult } from "./libs/artifacts";
 import { log } from "./libs/log";
 import type { PrRef } from "./libs/types";
+import { errorMessage } from "./libs/errors";
 
 /** Set in every child's environment, so a warning the parent already gave is not repeated per child. */
 export const BATCH_CHILD_ENV = "PRLOOP_BATCH_CHILD";
@@ -48,7 +49,7 @@ export function parseRepoOverrides(text: string, known: ReadonlySet<string>): Ma
   try {
     parsed = JSON.parse(text);
   } catch (e) {
-    throw new Error(`PRR_REPO_OVERRIDES is not JSON: ${e instanceof Error ? e.message : String(e)}`);
+    throw new Error(`PRR_REPO_OVERRIDES is not JSON: ${errorMessage(e)}`);
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
     throw new Error('PRR_REPO_OVERRIDES must be a JSON object: {"repository": {"PRR_SETTING": "value"}}');
@@ -135,7 +136,7 @@ export function parseBatchList(text: string): BatchList {
       parsePrUrl(line);
       urls.push(line);
     } catch (e) {
-      errors.push(`line ${i + 1}: ${e instanceof Error ? e.message : String(e)}`);
+      errors.push(`line ${i + 1}: ${errorMessage(e)}`);
     }
   });
   return { urls, errors };
@@ -294,7 +295,7 @@ export function readBatchList(file: string): string[] {
   try {
     text = fs.readFileSync(file, "utf8");
   } catch (e) {
-    throw new Error(`--batch could not read ${file}: ${e instanceof Error ? e.message : String(e)}`);
+    throw new Error(`--batch could not read ${file}: ${errorMessage(e)}`);
   }
   const { urls, errors } = parseBatchList(text);
   if (errors.length > 0) {
