@@ -1,11 +1,9 @@
 # Refactor plan, round 3: structure, measured against how other reviewers are built
 
 Date: 2026-11-17
-Status: **partly implemented** — R1–R9, R11, the first part of R12 and all six defects, in the
-commits after the one that added this file. R10, the rest of R12 and R13–R16 are not started.
-§10 records, item by item, what was built and where it departs from the text below. Items are numbered R1–R16 and defects D1–D6, so they cannot be confused with
-the lettered items of the [2026-09-15 plan](./2026-09-15-improvement-plan.md) or the numbered
-items of the [2026-09-28 plan](./2026-09-28-improvement-plan.md), both fully shipped.
+Status: **implemented**, except R10 — R1–R9 and R11–R16 and all six defects, in the commits
+after the one that added this file (the first seventeen merged as #41, the rest after it).
+§10 records, item by item, what was built and where it departs from the text below.
 
 This round changes no behaviour. The two earlier rounds asked what other reviewers *do* that
 prloop does not; this one asks how their code is *organised*, and what that says about the
@@ -255,7 +253,7 @@ against the code first, fixed in its own commit with a test, and named in the CH
 
 ## 10. Where the implementation departs from this plan
 
-Everything not listed here was built as written. Every structural commit (R1–R9, R11, R12)
+Everything not listed here was built as written. Every structural commit (R1–R9, R11–R16)
 passed `npm run check` on its own and left the equivalence record identical to the one taken
 at the commit that added R1: 8 files, 476 requests, byte for byte.
 
@@ -283,7 +281,25 @@ at the commit that added R1: 8 files, 476 requests, byte for byte.
   the requirement axis starts first, why triage starts before anchoring), and those are most
   of the difference. Every string literal of the old function is in the new file and no
   others, checked mechanically.
-- **R12, in part.** `renderSummary` 258 → 41 lines.
+- **R12.** `renderSummary` 258 → 41 lines, `runStaticGate` 316 → 114, `publish` 266 → 161,
+  `runSkeptic` 170 → 66, `triageAndConvert` 192 → 42. Each body moved verbatim into functions
+  that return their part; each file's string literals were compared before and after.
+  `publish` keeps its three early returns, which is most of what is left of it.
+- **R13.** Only the digest moved: `hash12` in `libs/hash.ts`, with a test that keeps
+  `createHash` out of every other pipeline module. **The recipes did not move**, against the
+  plan: what a fingerprint hashes is explained beside the code that owns its inputs, and one
+  module holding five unrelated recipes would have separated each from its reason.
+- **R14.** As written: `repoDir` in `libs/artifacts.ts`, the reader and the "what is new"
+  filter in `libs/jsonl.ts`. The dismissal store still redacts what it appends, on its own.
+- **R15.** As written: `classifyChange` and `TOO_LARGE` in `libs/context.ts`.
+- **R16.** `errorMessage` (sixty catch sites), one ranking comparator, one `escapeRegExp`,
+  and five comments corrected. Not taken: the two git wrappers, the path-separator variants
+  beside `normalizePath`, and the `result.json` writer repeated in `loop.ts` — each is two or
+  three sites whose differences are deliberate enough to need reading one by one.
+- **Not in the plan.** `noUnusedLocals` is on. The splits of wave 2 left eight imports behind
+  that nothing reported — the pruning script matched names against comments — and the selftest
+  modules had carried 37 more since they were split out of one file. All 45 are gone and the
+  compiler refuses the next one.
 - **D1–D6.** All six confirmed against the code and fixed, each with a test, in four commits.
   D2 was milder than reported: a missing `criteria` array made every criterion
   "not verifiable", not "zero verdicts" — still exit 0 from a model that had not answered.
@@ -292,12 +308,13 @@ at the commit that added R1: 8 files, 476 requests, byte for byte.
 
 **Not started**
 
-- **R10** (`libs/shell.ts`) — optional in the plan.
-- **The rest of R12**: `runStaticGate` (316 lines), `publish` (266), `triageAndConvert` (192),
-  `runSkeptic` (170). These are now the four longest functions outside `scripts/`.
-- **R13–R16** (fingerprints, the `runs/` layout, the shared intake policy, mechanical
-  duplicates and stale comments). The stale comment in `batch.ts` that still lists token
-  totals as per-process state is among them.
+- **R10** (`libs/shell.ts`, 553 lines) — optional in the plan, and still so: it would move
+  spawn planning and the process tree into their own files without shortening `run`, which
+  at 178 lines is now the longest function outside `scripts/` and the CLI's `main`.
+
+One commit message is wrong and stays wrong: `101ee7f` says no function outside `scripts/`
+and the CLI's `main` is longer than 161 lines. `run` is. The commit after it corrects the
+CHANGELOG.
 
 The audit's first candidate — shared selftest fixtures (`mkCtx`, an empty aggregate, one
 `tsxCli()`) — was not taken into the plan and was not needed: the moves cost one import line
