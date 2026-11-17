@@ -116,6 +116,17 @@ section("dismissal suppression (learnings)");
   eq("missing store -> empty", loadDismissals(ref, root).length, 0);
   eq("first dismissal recorded", recordDismissals(ref, [rec], root), 1);
   eq("same fingerprint never recorded twice", recordDismissals(ref, [rec], root), 0);
+  {
+    // In a store of its own, so the assertions below keep counting the two records above.
+    const twins = fs.mkdtempSync(path.join(os.tmpdir(), "prloop-learnings-twins-"));
+    eq(
+      "...nor twice within one batch: two threads with one fingerprint are one dismissal",
+      recordDismissals(ref, [{ ...rec, fingerprint: "twin01" }, { ...rec, fingerprint: "twin01" }], twins),
+      1,
+    );
+    eq("...and one line in the store", loadDismissals(ref, twins).length, 1);
+    fs.rmSync(twins, { recursive: true, force: true });
+  }
   recordDismissals(ref, [{ ...rec, fingerprint: "def456" }], root);
 
   const all = loadDismissals(ref, root);

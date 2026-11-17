@@ -80,7 +80,14 @@ export function recordDismissals(
 ): number {
   if (records.length === 0) return 0;
   const known = new Set(loadDismissals(ref, root).map((d) => d.fingerprint));
-  const fresh = records.filter((r) => r.fingerprint && !known.has(r.fingerprint));
+  // Against the batch as well as the store: two threads carrying one fingerprint, dismissed
+  // in the same harvest, were both appended and both counted as new.
+  const fresh: typeof records = [];
+  for (const r of records) {
+    if (!r.fingerprint || known.has(r.fingerprint)) continue;
+    known.add(r.fingerprint);
+    fresh.push(r);
+  }
   if (fresh.length === 0) return 0;
 
   const p = learningsPath(ref, root);

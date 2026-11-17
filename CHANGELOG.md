@@ -517,6 +517,9 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
 
 ### Fixed
 
+- **Two threads with one fingerprint, dismissed in the same run, are one dismissal.** The
+  dismissal store deduplicated against what it already held but not within the batch being
+  written, so both were appended and both counted as new.
 - **A diff cut off by the model's context window is reported as that.** The reason a review is
   incomplete, which is the status headline, blamed `PRR_MAX_DIFF_CHARS` whichever ceiling had
   left files out of the finders' context. It names the context window (`PRR_CONTEXT_TOKENS`)
