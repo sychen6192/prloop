@@ -357,6 +357,10 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
   - A live run and a replay of one share the code after the verdicts: `partitionCandidates`
     and `finalizeCodeAxis` in `gates/aggregate.ts`. `replay` re-implemented both, kept in step
     with the orchestrator by hand. It is `gates/replay.ts` now; it always imported the gates.
+  - `batch.ts` sits beside `loop.ts`: it is the CLI's `--batch` mode and parses Azure DevOps
+    URLs, which no module under `libs/` should. `renderConventions` is in
+    `libs/conventions.ts`, beside the documents it renders. With that the import table has no
+    exceptions left.
 - **`rules/_base.md` is a review baseline: five axes, six structural checks, the 12 smells.**
   It reads a change along the `code-review-and-quality` skill's five axes in priority order —
   correctness, security, performance, architecture, readability — and adds six structural

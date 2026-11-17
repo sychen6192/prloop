@@ -27,7 +27,7 @@ import {
   readBatchList,
   renderBatchReport,
   runBatch,
-} from "../libs/batch";
+} from "../batch";
 import { runsDirWarning } from "../libs/artifacts";
 import { KNOWN_KEYS } from "../config";
 import { parseArgs } from "../libs/cli";

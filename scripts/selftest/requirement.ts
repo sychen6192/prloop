@@ -2,7 +2,7 @@
 // the prompt, and the batched dispute pass.
 import { FileIndex } from "../../libs/fileindex";
 import { htmlToText } from "../../libs/html";
-import { renderConventions } from "../../libs/rules";
+import { renderConventions } from "../../libs/conventions";
 import { log } from "../../libs/log";
 import { renderSummary } from "../../publish/format";
 import { buildRequirementPrompt } from "../../prompts/requirement";

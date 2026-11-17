@@ -405,7 +405,7 @@ export const ADO_CONCURRENCY = numEnv("PRR_ADO_CONCURRENCY", 6, 1, {
 // `--batch` / `--active`: how many pull requests run at once, each in its own process. The
 // model and ADO concurrency limits are per process, so each child is given its share of them
 // rather than all of them — N children at the full limit would be N times what the endpoint
-// was sized for (libs/batch.ts).
+// was sized for (batch.ts).
 export const BATCH_PARALLEL = numEnv("PRR_BATCH_PARALLEL", 1, 1, {
   section: S_ADO, description: "pull requests a batch reviews at once; splits concurrency",
 });

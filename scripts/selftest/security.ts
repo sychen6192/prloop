@@ -1,7 +1,8 @@
 // Security: redaction at every egress, scrubbed child environments, proxy and CA handling,
 // fences around author-controlled text, and source hygiene.
 import { parseJsonObject } from "../../libs/json";
-import { loadRules, renderConventions, renderRules, selectRules } from "../../libs/rules";
+import { loadRules, renderRules, selectRules } from "../../libs/rules";
+import { renderConventions } from "../../libs/conventions";
 import { fingerprint } from "../../gates/aggregate";
 import { bypassesProxy, redactProxy } from "../../libs/proxy";
 import { redactSecrets, secretValues } from "../../libs/redact";

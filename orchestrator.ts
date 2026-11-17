@@ -23,7 +23,7 @@ import type { ReviewContext } from "./libs/context";
 import type { ConventionDoc } from "./libs/conventions";
 import { FileIndex } from "./libs/fileindex";
 import type { ReviewHost } from "./libs/host";
-import { renderConventions } from "./libs/rules";
+import { renderConventions } from "./libs/conventions";
 import { anchorAndDedupe, finalizeCodeAxis, markEarlierPushes, partitionCandidates } from "./gates/aggregate";
 import { runFinders } from "./gates/finder";
 import { checkClaims, contradictionOutcome } from "./gates/claims";

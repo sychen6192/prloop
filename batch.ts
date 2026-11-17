@@ -24,10 +24,10 @@
 import * as fs from "node:fs";
 import * as readline from "node:readline";
 import { spawn } from "node:child_process";
-import { parsePrUrl } from "../ado/client";
-import { latestResult } from "./artifacts";
-import { log } from "./log";
-import type { PrRef } from "./types";
+import { parsePrUrl } from "./ado/client";
+import { latestResult } from "./libs/artifacts";
+import { log } from "./libs/log";
+import type { PrRef } from "./libs/types";
 
 /** Set in every child's environment, so a warning the parent already gave is not repeated per child. */
 export const BATCH_CHILD_ENV = "PRLOOP_BATCH_CHILD";
