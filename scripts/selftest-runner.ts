@@ -30,7 +30,8 @@ try {
   process.env["PRR_LLM_STREAM"] = "1";
   process.env["PRR_QUIET"] = "1";
 
-  const { OpenAICompatRunner, createRunner, tokensOf } = await import("../models/runner");
+  const { createRunner, tokensOf } = await import("../models/runner");
+  const { OpenAICompatRunner } = await import("../models/openai");
   const { attachCallSink, detachCallSink } = await import("../libs/artifacts");
 
   const ask = { model: "m", system: "s", user: "u" };

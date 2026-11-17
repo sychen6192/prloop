@@ -1,5 +1,6 @@
 // A fake OpenAI-compatible chat/completions endpoint, so the REAL transport code
-// (models/runner.ts) can be driven over a real socket instead of behind a stubbed fetch.
+// (models/openai.ts, behind models/runner.ts) can be driven over a real socket instead of
+// behind a stubbed fetch.
 //
 // Everything interesting about that module happens between the request and the response —
 // a retry that must fire, one that must not, a buffered fallback that must stick for the

@@ -52,7 +52,7 @@ export function reviewOutcome(input: {
       exitCode: 2,
       state: "failed",
       // The COUNT of incomplete reasons, never their text: a relayed gateway body runs to
-      // 500 characters on its own (models/runner.ts) and redaction expands rather than
+      // 500 characters on its own (models/openai.ts) and redaction expands rather than
       // shrinks, so pasting one here would push itself past ADO's cut and take the blocking
       // reasons with it.
       description:

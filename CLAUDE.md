@@ -48,8 +48,10 @@ and closes its server in a `finally`.
   `scripts/selftest.ts` fails on any of them missing. A knob read outside `config.ts` has no
   provenance, no `--config` row and no typo warning, so there are none. What a finding is —
   severities, categories — is not configuration and lives in `libs/taxonomy.ts`.
-- **Every model call goes through `models/runner.ts`** (concurrency, retries, streaming,
-  token accounting). Never call fetch directly for model traffic.
+- **Every model call goes through `models/runner.ts`** (concurrency, retries, token
+  accounting). The adapters that do the talking — `models/openai.ts` over HTTP, streaming
+  included, and `models/opencode.ts` — are built there and nowhere else. Never call fetch
+  directly for model traffic.
 - **Imports point one way.** `libs/` imports only `libs/` and `config.ts`; `gates/` never
   imports `publish/`, and `publish/` takes types from `gates/` but calls nothing there. What
   each directory may import is one table in `scripts/selftest-docs.ts`, which fails on an
@@ -70,7 +72,7 @@ and closes its server in a `finally`.
 | `git/` | a local branch as a `ReviewHost` (intake from a working tree), and the throwaway worktree the static gate runs in |
 | `gates/` | finder, skeptic, requirement, aggregation and its replay; static analysis as the gate (`static.ts`) plus one module per job: the checkout check, running a tool, the merge-base baseline, the fix check, triage |
 | `anchoring/` | quote → line resolution (the reason this tool exists) |
-| `models/` | runner adapters (OpenAI-compatible HTTP, opencode CLI) + JSON schemas |
+| `models/` | the runner every call goes through, its two adapters (OpenAI-compatible HTTP, opencode CLI) + JSON schemas |
 | `prompts/` | every prompt, one file per stage |
 | `rules/` | reviewer rules as markdown with `applyTo` globs |
 | `publish/` | comment rendering, the hidden marker protocol, dedup (fingerprint + position), lifecycle |

@@ -366,6 +366,11 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
     `gates/toolrun.ts`, the merge-base comparison `gates/baseline.ts`, the fix check
     `gates/fixcheck.ts`, triage `gates/triage.ts`, and the rule→category table
     `profiles/categories.ts`, beside the per-tool severity table.
+  - `models/runner.ts` keeps `createRunner` and what every call passes through — retries, the
+    concurrency limit, redacted errors, token accounting (180 lines). The OpenAI-compatible
+    transport, with its dialects, its stream assembly and its failure taxonomy, is
+    `models/openai.ts`, beside `models/opencode.ts`; a test fails if anything but the runner
+    imports either adapter.
 - **`rules/_base.md` is a review baseline: five axes, six structural checks, the 12 smells.**
   It reads a change along the `code-review-and-quality` skill's five axes in priority order —
   correctness, security, performance, architecture, readability — and adds six structural

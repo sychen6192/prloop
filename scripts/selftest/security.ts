@@ -22,7 +22,8 @@ import {
 } from "../../prompts/untrusted";
 import type { ChatRequest } from "../../libs/types";
 import { load, sourcePaths } from "../../libs/tls";
-import { describeFetchError, redactingErrors } from "../../models/runner";
+import { redactingErrors } from "../../models/runner";
+import { describeFetchError } from "../../models/openai";
 import { scrubbedEnv } from "../../libs/shell";
 import { buildFinderPrompt } from "../../prompts/finder";
 import { PRLOOP_ROOT } from "../../config";

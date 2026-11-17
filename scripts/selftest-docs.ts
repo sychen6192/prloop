@@ -207,6 +207,15 @@ console.log("\nImports point one way");
     .map((d) => d.name)
     .filter((name) => !(name in MAY_IMPORT));
   check("every source directory has a row in the table", unlisted.length === 0, unlisted.join(", "));
+
+  // The same scan, for the rule the model layer rests on. The adapters do the talking; the
+  // retries, the concurrency limit, the redaction and the token accounting are added by
+  // models/runner.ts, and a caller that built an adapter for itself would have none of them.
+  check("CLAUDE.md says every model call goes through the runner", read("CLAUDE.md").includes("**Every model call goes through `models/runner.ts`**"));
+  const builders = [...Object.keys(MAY_IMPORT).flatMap(sourcesOf), "loop.ts", "batch.ts"].filter(
+    (f) => f !== "models/runner.ts" && /(?:from|import\()\s*["'](?:\.\.?\/)+(?:models\/)?(?:openai|opencode)["']/.test(read(f)),
+  );
+  check("nothing but models/runner.ts imports a model adapter", builders.length === 0, builders.join(", "));
 }
 
 console.log("\nChecklists state today's rules");

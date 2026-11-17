@@ -684,7 +684,7 @@ export function extraBodyFor(model: string): Record<string, unknown> | undefined
  * and until now the only way to reach any of them was raw JSON in PRR_LLM_EXTRA_BODY.
  * Getting that wrong is an HTTP 400 on every call of the run, not a degraded review, and
  * the one shape that a mixed fleet cannot express at all is "thinking here, not there".
- * models/runner.ts owns the translation; this is the vocabulary.
+ * models/openai.ts owns the translation; this is the vocabulary.
  *
  * Unset (not "none") sends nothing and leaves the backend's own default alone — the
  * behaviour every prloop release so far had.

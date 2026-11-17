@@ -376,7 +376,7 @@ export interface ToolEvidence {
 // --- Model runner (the interface that keeps the core free of SDK imports) ---
 
 /**
- * One model call. Two adapters satisfy it — models/runner.ts over HTTP and
+ * One model call. Two adapters satisfy it — models/openai.ts over HTTP and
  * models/opencode.ts over a CLI — and what an adapter cannot honour it must SAY, not
  * quietly drop: the fields below were typed as promises and treated by one adapter as
  * advisory, so PRR_SKEPTIC_MAX_TOKENS and the requirement axis's temperature: 0 configured

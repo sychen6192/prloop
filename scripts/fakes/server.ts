@@ -2,7 +2,7 @@
 //
 // These are TEST INFRASTRUCTURE, not a dependency: node:http and plain objects only, so the
 // "undici is the only runtime dependency" rule keeps holding. They exist because the modules
-// that talk to the outside world — models/runner.ts, publish/, ado/ — had every pure helper
+// that talk to the outside world — models/openai.ts, publish/, ado/ — had every pure helper
 // covered and every side-effecting path untested, which is exactly where a retry that never
 // fires, a duplicated summary comment or a dropped second page of changes hides.
 //

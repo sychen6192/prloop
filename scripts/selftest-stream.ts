@@ -6,14 +6,16 @@
 // Wired into `npm run check` alongside it.
 import "./selftest/hermetic"; // first: config.ts reads .env as it loads (see the module)
 import {
+  backoffMs,
+  isTransient,
+} from "../models/runner";
+import {
   OpenAICompatRunner,
   SseAccumulator,
-  backoffMs,
   buildChatBody,
   describeStreamedCompletion,
   isStreamingRejection,
   isTemperatureRejection,
-  isTransient,
   streamedCompletionFailure,
   parseRetryAfter,
   reasoningFields,
@@ -21,7 +23,7 @@ import {
   streamStallMessage,
   thinkingBudget,
   type BodyShape,
-} from "../models/runner";
+} from "../models/openai";
 import {
   parseExtraBody,
   parseReasoning,
