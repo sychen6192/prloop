@@ -4,7 +4,7 @@
 // What this replaces: fetch, switch branch, point PRR_WORKDIR at it, run, switch back. That
 // loop is not just tedious, it is wrong in a way nothing tells you about — `git checkout
 // <branch>` lands on whatever the branch points at NOW, and the moment the author pushes
-// again that is no longer the iteration under review. gates/static.ts compares every file
+// again that is no longer the iteration under review. gates/workdir.ts compares every file
 // against the iteration's bytes and skips the ones that differ, so a checkout one commit
 // ahead does not fail the run; it quietly analyses fewer files and prints one warning.
 //
@@ -48,7 +48,7 @@ export interface PreparedWorktree {
  * or AZURE_DEVOPS_EXT_PAT. run() hands every child scrubbedEnv() (libs/shell.ts), so the
  * login shell was putting back every name the scrub had just dropped — and then handing
  * them to the reviewed branch's own build script, which is a program the PR author wrote.
- * The linters never had this hole: gates/static.ts spawns their binary directly, no shell.
+ * The linters never had this hole: gates/toolrun.ts spawns their binary directly, no shell.
  * cmd.exe /d /s /c reads no profile, so Windows was never affected and does not change.
  *
  * The cost is real and is the reason `-l` was there: the command now inherits prloop's own

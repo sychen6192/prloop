@@ -9,12 +9,16 @@ import {
   sanitizeToolMessage,
   untrustedNotice,
 } from "../../prompts/untrusted";
-import { baselineKey, checkFixes, environmentFailure, filterToChangedLines, newAtHead, rekeyToolFindings, runStaticGate, toolFingerprint } from "../../gates/static";
+import { filterToChangedLines, runStaticGate, toolFingerprint } from "../../gates/static";
+import { checkFixes } from "../../gates/fixcheck";
+import { baselineKey, newAtHead } from "../../gates/baseline";
+import { environmentFailure, rekeyToolFindings } from "../../gates/toolrun";
 import { buildHunks, diffLines } from "../../libs/diff";
 import { renderSummary } from "../../publish/format";
 import { parseToolOutput } from "../../profiles/parsers";
 import { selectProfiles, filesForProfile, PROFILES } from "../../profiles";
-import { categoryForRule, parseTriageVerdicts, triageAndConvert } from "../../gates/static";
+import { categoryForRule } from "../../profiles/categories";
+import { parseTriageVerdicts, triageAndConvert } from "../../gates/triage";
 import type { ToolFinding } from "../../profiles/types";
 import type { AnchoredFinding, FileDiff, Verdict } from "../../libs/types";
 import { buildTriagePrompt } from "../../prompts/triage";
@@ -475,7 +479,7 @@ section("static triage runs in batches, and one bad batch loses only its own ite
 
 section("tool messages: the no-model path from a source file to a posted comment");
 {
-  // gates/static.ts puts a tool's message straight into a finding's `claim` — the headline of
+  // gates/triage.ts puts a tool's message straight into a finding's `claim` — the headline of
   // a comment prloop signs — and hands the same text to the triage model. Neither had a bound.
   const huge = sanitizeToolMessage("Type 'A' is not assignable. ".repeat(200));
   check("a kilobyte of tsc union mismatch is cut, visibly", huge.endsWith(TRUNCATED_MARKER) && huge.length < TOOL_MESSAGE_MAX_CHARS + 30, String(huge.length));

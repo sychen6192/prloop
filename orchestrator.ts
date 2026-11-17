@@ -29,7 +29,9 @@ import { runFinders } from "./gates/finder";
 import { checkClaims, contradictionOutcome } from "./gates/claims";
 import { runRequirementGate, toRequirementFindings } from "./gates/requirement";
 import { applyVerdicts, runSkeptic } from "./gates/skeptic";
-import { checkFixes, runStaticGate, triageAndConvert, type StaticResult } from "./gates/static";
+import { runStaticGate, type StaticResult } from "./gates/static";
+import { triageAndConvert } from "./gates/triage";
+import { checkFixes } from "./gates/fixcheck";
 import { isWorktreeFailure, prepareWorktree, type PreparedWorktree } from "./git/worktree";
 import { createRunDir, createSkipDir } from "./libs/artifacts";
 import { configSnapshot } from "./libs/configreport";
@@ -376,7 +378,7 @@ export async function runReview(opts: ReviewRunOptions): Promise<ReviewRunResult
     if (noCode) return skipped("no code in this change");
     let worktree: PreparedWorktree | undefined;
     // PRR_STATIC_BASELINE: a second worktree at the merge base, where the fact tools run
-    // again (gates/static.ts). Failing to get one costs the comparison, never the gate.
+    // again (gates/baseline.ts). Failing to get one costs the comparison, never the gate.
     let baseWorktree: PreparedWorktree | undefined;
     // The worktrees' whole life is this gate. Triage reads its source windows out of the
     // FileIndex (intake's bytes), not off disk, so nothing after this needs the trees — and

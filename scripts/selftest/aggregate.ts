@@ -12,7 +12,7 @@ import {
   loadDismissals,
   recordDismissals,
 } from "../../libs/learnings";
-import { triageAndConvert } from "../../gates/static";
+import { triageAndConvert } from "../../gates/triage";
 import type { ToolFinding } from "../../profiles/types";
 import type { PrRef, FinderOutput } from "../../libs/types";
 import type { AnchoredFinding, RawFinding } from "../../libs/types";

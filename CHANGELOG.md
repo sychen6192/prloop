@@ -361,6 +361,11 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
     URLs, which no module under `libs/` should. `renderConventions` is in
     `libs/conventions.ts`, beside the documents it renders. With that the import table has no
     exceptions left.
+  - `gates/static.ts` was 1,210 lines doing six jobs that shared four helpers and no state. It
+    keeps the gate (419 lines); the checkout check is `gates/workdir.ts`, running a tool
+    `gates/toolrun.ts`, the merge-base comparison `gates/baseline.ts`, the fix check
+    `gates/fixcheck.ts`, triage `gates/triage.ts`, and the rule→category table
+    `profiles/categories.ts`, beside the per-tool severity table.
 - **`rules/_base.md` is a review baseline: five axes, six structural checks, the 12 smells.**
   It reads a change along the `code-review-and-quality` skill's five axes in priority order —
   correctness, security, performance, architecture, readability — and adds six structural

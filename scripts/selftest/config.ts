@@ -10,7 +10,6 @@ import {
   openRunDir,
   recordCall,
 } from "../../libs/artifacts";
-import { matchesReviewedContent } from "../../gates/static";
 import { parseToolOutput } from "../../profiles/parsers";
 import type { ToolSpec } from "../../profiles/types";
 import type { FileDiff } from "../../libs/types";
@@ -44,7 +43,7 @@ import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import { run } from "../../libs/shell";
 import { selectForPruning } from "../../libs/artifacts";
-import { bucketWorkdirFile, classifyWorkdirContent, classifyWorkdirFile } from "../../gates/static";
+import { matchesReviewedContent, bucketWorkdirFile, classifyWorkdirContent, classifyWorkdirFile } from "../../gates/workdir";
 import { AdoError, AdoTooLargeError, diagnose, exceedsMaxBytes } from "../../ado/client";
 import { AUTH_SCOPE_HINT, azOnPath } from "../../ado/auth";
 import { isFileMissing } from "../../ado/conventions";

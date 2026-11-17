@@ -1032,7 +1032,7 @@ export const STATIC_BASELINE = flagEnv("PRR_STATIC_BASELINE", {
   section: S_STATIC, description: "1 = fact tools also at the merge base; name breakage",
 });
 // How many inline findings' suggested fixes are applied in prloop's own worktree and
-// typechecked with the file's fact-tier tool (gates/static.ts checkFixes). Each check is a
+// typechecked with the file's fact-tier tool (gates/fixcheck.ts). Each check is a
 // project-wide tsc or mypy run, so it is capped; a fix that breaks the build is dropped and
 // its finding kept. Needs PRR_WORKTREE_REPO: prloop never edits a checkout it does not own.
 export const FIX_CHECKS = numEnv("PRR_FIX_CHECKS", 3, 0, {
