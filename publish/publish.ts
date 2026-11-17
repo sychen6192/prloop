@@ -4,8 +4,7 @@
 import { LEARN_FROM_DISMISSALS, POST_STATUS, isDryRun } from "../config";
 import { normalizePath, type FileIndex } from "../libs/fileindex";
 import { isSelfIdentity, refusalStatus, type ReviewHost, type StatusState, type Thread } from "../libs/host";
-import { reviewOutcome } from "./status";
-import { unmetCriteria } from "../gates/requirement";
+import { outcomeOf } from "./status";
 import { recordDismissals } from "../libs/learnings";
 import { recordOutcomes } from "../libs/outcomes";
 import { log } from "../libs/log";
@@ -278,12 +277,7 @@ export async function publish(
   // stay green.
   const reportStatus = async (): Promise<void> => {
     if (!POST_STATUS) return;
-    const outcome = reviewOutcome({
-      unmet: summaryInput.req ? unmetCriteria(summaryInput.req).length : 0,
-      highRisk: axes.code.filter((f) => f.severity === "critical" || f.severity === "high").length,
-      incomplete: [...known.incomplete, ...result.gaps],
-      filesReviewed: ctx.files.length,
-    });
+    const outcome = outcomeOf(summaryInput.req, axes.code, [...known.incomplete, ...result.gaps], ctx.files.length);
     result.status = outcome.state;
     try {
       await host.postStatus(outcome.state, outcome.description, { iterationId: ctx.iteration.id });

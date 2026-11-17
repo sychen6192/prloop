@@ -11,6 +11,7 @@ import type { ReviewContext } from "../libs/context";
 import type { StaticResult } from "../gates/static";
 import { sanitizeToolMessage } from "../prompts/untrusted";
 import { describeTier, type RiskTier } from "../libs/tier";
+import { unmetCriteria } from "../libs/criteria";
 
 const SEVERITY_LABEL: Record<string, string> = {
   critical: "🔴 Critical",
@@ -212,9 +213,7 @@ function renderRequirementSection(req: RequirementResult | undefined, incrementa
     return lines;
   }
 
-  const unmet = req.criteria.filter(
-    (c) => c.verdict === "missing" || c.verdict === "partial" || c.verdict === "misunderstood",
-  );
+  const unmet = unmetCriteria(req);
   // Criteria the axis judged to belong to a different task or PR are not part of this PR's
   // denominator: counting them would restate "5/9 unmet" for work nobody in this PR owed,
   // which is the false accusation the verdict exists to retire. They stay in the table —

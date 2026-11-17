@@ -13,12 +13,11 @@ import {
   demoteUnseenMissing,
   resolveJudgments,
   toRequirementFindings,
-  unmetCriteria,
   verifySatisfiedEvidence,
 } from "../../gates/requirement";
 import { REQUIREMENT_SYSTEM } from "../../prompts/requirement";
 import { buildReqDisputePrompt } from "../../prompts/skeptic";
-import { extractCriteria, splitCriteria } from "../../libs/criteria";
+import { extractCriteria, splitCriteria, unmetCriteria } from "../../libs/criteria";
 import type { CriterionCheck, ReqVerdict, RequirementResult, WorkItem } from "../../libs/types";
 import * as path from "node:path";
 import { run } from "../../libs/shell";

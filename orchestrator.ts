@@ -27,7 +27,7 @@ import { renderConventions } from "./libs/rules";
 import { anchorAndDedupe, finalize, markEarlierPushes, mergeToolFindings } from "./gates/aggregate";
 import { runFinders } from "./gates/finder";
 import { checkClaims, contradictionOutcome } from "./gates/claims";
-import { runRequirementGate, toRequirementFindings, unmetCriteria } from "./gates/requirement";
+import { runRequirementGate, toRequirementFindings } from "./gates/requirement";
 import { applyVerdicts, runSkeptic } from "./gates/skeptic";
 import { checkFixes, runStaticGate, triageAndConvert, type StaticResult } from "./gates/static";
 import { isWorktreeFailure, prepareWorktree, type PreparedWorktree } from "./git/worktree";
@@ -42,7 +42,7 @@ import type { AnchoredFinding, ModelRunner, RequirementResult, AggregateResult, 
 import { harvestClosedThreads, postedFingerprintsOnPr, publish, type PublishResult } from "./publish/publish";
 import type { LeaseHandle } from "./publish/lease";
 import { renderReviewHtml } from "./publish/reviewhtml";
-import { reviewOutcome } from "./publish/status";
+import { outcomeOf } from "./publish/status";
 
 export interface ReviewRunOptions {
   /**
@@ -130,12 +130,7 @@ export function exitCodeFor(result: Pick<ReviewRunResult, "agg" | "req" | "incom
   // Delegated rather than duplicated: publish() decides the branch-policy status from the
   // same function over the same list, so the two cannot say different things about one run.
   // They used to, and a merge policy can only see the status.
-  return reviewOutcome({
-    unmet: result.req ? unmetCriteria(result.req).length : 0,
-    highRisk: result.agg.inline.filter((f) => f.severity === "critical" || f.severity === "high").length,
-    incomplete: result.incomplete,
-    filesReviewed: 0,
-  }).exitCode;
+  return outcomeOf(result.req, result.agg.inline, result.incomplete, 0).exitCode;
 }
 
 /**

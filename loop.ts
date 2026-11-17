@@ -26,7 +26,7 @@ import {
 import { FINDING_CATEGORIES } from "./libs/taxonomy";
 import { parsePrUrl } from "./ado/client";
 import { adoHost } from "./ado/host";
-import { unmetCriteria } from "./gates/requirement";
+import { unmetCriteria } from "./libs/criteria";
 import { claimRunLease, releaseRunLease, runId, type LeaseHandle } from "./publish/lease";
 import { resolveLastReviewedIteration } from "./publish/lifecycle";
 import { buildResultSummary, createFatalRunDir, createSkipDir, currentRunDir, openRunDir, runsDirWarning } from "./libs/artifacts";

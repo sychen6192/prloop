@@ -350,6 +350,10 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
     `SkepticOutcome`, `ToolEvidence`, `ModelFailure` — are declared in `libs/types.ts`, beside
     the findings they are made of. `publish/` and `libs/` used to import them from `gates/`,
     and `models/opencode.ts` imported `ModelFailure` back from the module that imports it.
+  - `unmetCriteria` is in `libs/criteria.ts`; it was a pure function over a result that lived
+    in a gate, and the reason `publish/` imported `gates/` at run time. The exit code and the
+    branch-policy status get their inputs from one function, `outcomeOf` in
+    `publish/status.ts`, where each used to count them for itself.
 - **`rules/_base.md` is a review baseline: five axes, six structural checks, the 12 smells.**
   It reads a change along the `code-review-and-quality` skill's five axes in priority order —
   correctness, security, performance, architecture, readability — and adds six structural

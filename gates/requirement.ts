@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import { MAX_EXTRAS, MAX_INLINE_REQ_COMMENTS, REQ_MODEL, SKEPTIC_MODELS } from "../config";
 import { anchorFinding } from "../anchoring/locate";
-import { extractCriteria, type CriterionRef } from "../libs/criteria";
+import { extractCriteria, type CriterionRef, isUnmet, unmetCriteria } from "../libs/criteria";
 import { normalizePath, type FileIndex } from "../libs/fileindex";
 import type { LinkedRequirements } from "../libs/host";
 import { parseJsonObject } from "../libs/json";
@@ -318,9 +318,7 @@ export async function runRequirementGate(
 async function disputeAccusations(runner: ModelRunner, files: FileDiff[], criteria: CriterionCheck[]): Promise<void> {
   const model = SKEPTIC_MODELS[0];
   if (!model) return; // no skeptic configured = no verification runs, same as the code axis
-  const accused = criteria.filter(
-    (c) => c.verdict === "missing" || c.verdict === "partial" || c.verdict === "misunderstood",
-  );
+  const accused = criteria.filter(isUnmet);
   if (accused.length === 0) return;
 
   const challenges = accused.map((c, i) => ({ id: disputeId(c, i), criterion: c.criterion, verdict: c.verdict, note: c.note }));
@@ -492,21 +490,6 @@ export function verifySatisfiedEvidence(criteria: CriterionCheck[], index: FileI
     demoted++;
   }
   return demoted;
-}
-
-/**
- * Verdicts that mean the PR does not yet do what was asked — the unmet count, and the
- * reason loop.ts exits 2.
- *
- * "not-this-pr" is deliberately absent: it says the criterion belongs to a different task
- * or PR, which is scope information, not a failure. Counting it here would fail the build
- * of a task PR for its siblings' unfinished work, which is the false accusation the verdict
- * exists to stop.
- */
-export function unmetCriteria(result: RequirementResult): CriterionCheck[] {
-  return result.criteria.filter(
-    (c) => c.verdict === "missing" || c.verdict === "partial" || c.verdict === "misunderstood",
-  );
 }
 
 /**

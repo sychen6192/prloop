@@ -1,3 +1,4 @@
+import type { CriterionCheck, RequirementResult } from "./types";
 // Deterministic acceptance-criteria extraction. The requirement axis's dominant failure
 // was letting the model both DEFINE the unit of judgment and judge it: the AC field went
 // in as one flattened blob, the model chose how to split it into criteria, and the split
@@ -67,4 +68,21 @@ export function extractCriteria(w: {
     workItemId: w.id,
     text,
   }));
+}
+
+/**
+ * Verdicts that mean the PR does not yet do what was asked — the unmet count, and the
+ * reason loop.ts exits 2.
+ *
+ * "not-this-pr" is deliberately absent: it says the criterion belongs to a different task
+ * or PR, which is scope information, not a failure. Counting it here would fail the build
+ * of a task PR for its siblings' unfinished work, which is the false accusation the verdict
+ * exists to stop.
+ */
+export function isUnmet(c: CriterionCheck): boolean {
+  return c.verdict === "missing" || c.verdict === "partial" || c.verdict === "misunderstood";
+}
+
+export function unmetCriteria(result: RequirementResult): CriterionCheck[] {
+  return result.criteria.filter(isUnmet);
 }

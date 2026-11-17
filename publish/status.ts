@@ -13,7 +13,9 @@
 // One function, so there is no second opinion to drift. Both callers derive from its result
 // rather than re-deciding: orchestrator.exitCodeFor returns `.exitCode`, publish() posts
 // `.state` and `.description`.
+import { unmetCriteria } from "../libs/criteria";
 import type { StatusState } from "../libs/host";
+import type { AnchoredFinding, RequirementResult } from "../libs/types";
 
 export interface ReviewOutcome {
   /** 0 clean · 2 blocking findings · 3 the review did not fully run. */
@@ -79,4 +81,23 @@ export function reviewOutcome(input: {
         ? `Reviewed ${input.filesReviewed} files, no blockers in requirements or code`
         : "No code for prloop to review in this change; no blockers in requirements",
   };
+}
+
+/**
+ * The outcome of a run, from what the run holds. The exit code and the status both come
+ * through here: each used to count the unmet criteria and the high-risk findings for itself,
+ * which is one more way for the two to describe the same run differently.
+ */
+export function outcomeOf(
+  req: RequirementResult | undefined,
+  inline: readonly AnchoredFinding[],
+  incomplete: readonly string[],
+  filesReviewed: number,
+): ReviewOutcome {
+  return reviewOutcome({
+    unmet: req ? unmetCriteria(req).length : 0,
+    highRisk: inline.filter((f) => f.severity === "critical" || f.severity === "high").length,
+    incomplete,
+    filesReviewed,
+  });
 }
