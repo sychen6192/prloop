@@ -281,8 +281,17 @@ function appender<T>(file: string, render: (item: T) => string): (item: T) => vo
   };
 }
 
+/**
+ * Where one repository's runs and stores live: <runs>/<org>/<project>/<repo>. The pull
+ * requests' run directories sit under it, and so do dismissals.jsonl and outcomes.jsonl,
+ * which each used to build this path for themselves.
+ */
+export function repoDir(ref: PrRef, root: string = RUNS_DIR): string {
+  return path.join(root, safe(ref.org), safe(ref.project), safe(ref.repoId));
+}
+
 function prDir(ref: PrRef): string {
-  return path.join(RUNS_DIR, safe(ref.org), safe(ref.project), safe(ref.repoId), `pr-${ref.prId}`);
+  return path.join(repoDir(ref), `pr-${ref.prId}`);
 }
 
 /**

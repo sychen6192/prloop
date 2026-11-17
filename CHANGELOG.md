@@ -412,6 +412,10 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
     and survivors in `gates/aggregate.ts`; one `escapeRegExp` in `libs/text.ts`. Five comments
     that described state or code which has since moved now describe what is there — the
     `batch.ts` header still listed token totals as per-process state.
+  - A repository's directory under `runs/` is built in one place (`repoDir` in
+    `libs/artifacts.ts`); the dismissal and outcome stores each built it again. Their reader
+    and their "what is new" filter are shared too (`libs/jsonl.ts`) — the two copies had
+    already drifted once, which was defect D4.
 - **`rules/_base.md` is a review baseline: five axes, six structural checks, the 12 smells.**
   It reads a change along the `code-review-and-quality` skill's five axes in priority order —
   correctness, security, performance, architecture, readability — and adds six structural

@@ -17,10 +17,10 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { DISMISSAL_HINT_THRESHOLD, RUNS_DIR } from "../config";
-import { logVerbose } from "./log";
 import { redactSecrets } from "./redact";
 import type { PrRef } from "./types";
-import { mkdirPrivate } from "./artifacts";
+import { mkdirPrivate, repoDir } from "./artifacts";
+import { loadFirstPerFingerprint, notYetStored } from "./jsonl";
 
 export interface StoredDismissal {
   fingerprint: string;
@@ -35,37 +35,12 @@ export interface StoredDismissal {
   recordedAt: string;
 }
 
-const safe = (s: string) => s.replace(/[^A-Za-z0-9._-]/g, "_");
-
 export function learningsPath(ref: PrRef, root: string = RUNS_DIR): string {
-  return path.join(root, safe(ref.org), safe(ref.project), safe(ref.repoId), "dismissals.jsonl");
+  return path.join(repoDir(ref, root), "dismissals.jsonl");
 }
 
 export function loadDismissals(ref: PrRef, root: string = RUNS_DIR): StoredDismissal[] {
-  const p = learningsPath(ref, root);
-  let raw: string;
-  try {
-    raw = fs.readFileSync(p, "utf8");
-  } catch {
-    return [];
-  }
-  const out: StoredDismissal[] = [];
-  const seen = new Set<string>();
-  for (const line of raw.split("\n")) {
-    const s = line.trim();
-    if (!s) continue;
-    try {
-      const v = JSON.parse(s) as StoredDismissal;
-      // A corrupt line loses one record, never the store.
-      if (typeof v?.fingerprint !== "string" || !v.fingerprint) continue;
-      if (seen.has(v.fingerprint)) continue;
-      seen.add(v.fingerprint);
-      out.push(v);
-    } catch {
-      logVerbose(`learnings: skipping corrupt line in ${p}`);
-    }
-  }
-  return out;
+  return loadFirstPerFingerprint<StoredDismissal>(learningsPath(ref, root), "learnings");
 }
 
 /**
@@ -79,15 +54,7 @@ export function recordDismissals(
   root: string = RUNS_DIR,
 ): number {
   if (records.length === 0) return 0;
-  const known = new Set(loadDismissals(ref, root).map((d) => d.fingerprint));
-  // Against the batch as well as the store: two threads carrying one fingerprint, dismissed
-  // in the same harvest, were both appended and both counted as new.
-  const fresh: typeof records = [];
-  for (const r of records) {
-    if (!r.fingerprint || known.has(r.fingerprint)) continue;
-    known.add(r.fingerprint);
-    fresh.push(r);
-  }
+  const fresh = notYetStored(records, loadDismissals(ref, root));
   if (fresh.length === 0) return 0;
 
   const p = learningsPath(ref, root);
