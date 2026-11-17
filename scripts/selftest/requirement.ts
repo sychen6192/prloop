@@ -14,6 +14,7 @@ import {
   resolveJudgments,
   toRequirementFindings,
   verifySatisfiedEvidence,
+  runRequirementGate,
 } from "../../gates/requirement";
 import { REQUIREMENT_SYSTEM } from "../../prompts/requirement";
 import { buildReqDisputePrompt } from "../../prompts/skeptic";
@@ -211,6 +212,32 @@ section("requirement axis: a satisfied verdict must anchor its evidence");
   eq("...and the removed line alone still locates, for a criterion met by deleting code", quoted[3]!.verdict, "satisfied");
 }
 
+section("requirement axis: an answer in the wrong shape is a failed axis, not a table of \"not verifiable\"");
+{
+  // libs/json.ts arrayField says callers treat a missing array as an error. This axis read it
+  // as an empty list: every criterion unjudged, so every one "not-verifiable", no error, exit 0
+  // and a green status — from a model that never answered the question it was asked.
+  const file = mkFile("/src/a.ts", ["const a = 1;"], [1]);
+  const item: WorkItem = {
+    id: 7, title: "t", type: "Task", state: "Active", description: "",
+    acceptanceCriteria: "- does a thing", specSource: "acceptance-criteria", url: "",
+  };
+  const answered = (text: string) =>
+    runRequirementGate({
+      pr: { title: "t", description: "", sourceBranch: "s", targetBranch: "m", createdBy: "a", status: "active" },
+      diff: async () => ({ files: [file], fileIndex: new FileIndex([file]) }),
+      runner: { chat: async (r) => ({ text, model: r.model }) },
+      requirements: async () => ({ items: [item], inheritedFrom: [] }),
+    });
+  const wrongShape = await answered('{"verdicts": [{"criterionId": "7-AC1", "verdict": "satisfied"}]}');
+  eq("verdicts under another key are not an answer", wrongShape.result.error, "response has no criteria array");
+  eq("...and no criterion is reported as judged", wrongShape.result.criteria, []);
+  check("...with the raw answer kept, to argue with", (wrongShape.raw ?? "").includes("verdicts"));
+  const emptyList = await answered('{"criteria": [], "extras": []}');
+  eq("an empty criteria array is an answer, and the axis did run", emptyList.result.error, undefined);
+  eq("...its criteria unjudged, each one not-verifiable", emptyList.result.criteria.map((c) => c.verdict), ["not-verifiable"]);
+}
+
 section("requirement axis: \"missing\" is only a finding about a diff read in full");
 {
   // With files left out for size, the implementation may be in one of them, and a "missing"
@@ -288,6 +315,27 @@ section("requirement scope: a criterion this PR never owed is not a failure");
     finderErrors: [], omittedFiles: [], appliedRules: [], durationSec: 1, runDir: "",
   });
   check("nothing scoped out keeps the stronger claim", clean.includes("All 2 acceptance criteria for #12043 are implemented"));
+  // A criterion that could not be judged is not unmet, and not implemented either. The
+  // headline counted it: "All 2 ... are implemented" above a table showing one as not
+  // verifiable — on exactly the runs where a satisfied verdict's quote was not found.
+  const unsure = renderSummary({
+    ctx: summaryCtx,
+    agg: { inline: [], belowBar: [], degraded: [], stats: { raw: 0, afterDedupe: 0, anchored: 0, survived: 0, refuted: 0, inline: 0, byFailure: {}, excluded: 0, dismissed: 0 } },
+    req: { ...req, criteria: [mk("satisfied", "a"), mk("not-verifiable", "b")] },
+    finderErrors: [], omittedFiles: [], appliedRules: [], durationSec: 1, runDir: "",
+  });
+  check(
+    "a criterion that could not be verified is not counted as implemented",
+    unsure.includes("1/2 acceptance criteria for #12043 are implemented; 1 could not be verified from the code") && !unsure.includes("All 2"),
+    unsure.slice(0, 400),
+  );
+  const unmetAndUnsure = renderSummary({
+    ctx: summaryCtx,
+    agg: { inline: [], belowBar: [], degraded: [], stats: { raw: 0, afterDedupe: 0, anchored: 0, survived: 0, refuted: 0, inline: 0, byFailure: {}, excluded: 0, dismissed: 0 } },
+    req: { ...req, criteria: [mk("missing", "a"), mk("not-verifiable", "b")] },
+    finderErrors: [], omittedFiles: [], appliedRules: [], durationSec: 1, runDir: "",
+  });
+  check("...and an unmet one still leads", unmetAndUnsure.includes("1/2 acceptance criteria for #12043 are unmet"));
 }
 
 section("requirement prompt: inherited criteria and the Bug question");

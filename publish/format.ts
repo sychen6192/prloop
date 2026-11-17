@@ -226,10 +226,17 @@ function renderRequirementSection(req: RequirementResult | undefined, incrementa
   // The qualifier appears only when something was actually scoped out; on a PR where every
   // criterion was judged, "all N are implemented" is the stronger and still true claim.
   const of = scoped.length > 0 ? `${wiList} in this PR's scope` : wiList;
+  // "Implemented" is a claim about criteria judged satisfied. One that could not be judged
+  // from the code — or whose evidence quote was not found, which demotes it for exactly this
+  // reason (gates/requirement.ts) — is not unmet, and it is not implemented either. Counting
+  // it said "all 3 are implemented" above a table showing one of them as not verifiable.
+  const unverifiable = req.criteria.filter((c) => c.verdict === "not-verifiable").length;
   lines.push(
-    unmet.length === 0
-      ? `✅ **All ${inScope} acceptance criteria for ${of} are implemented.**`
-      : `⚠️ **${unmet.length}/${inScope} acceptance criteria for ${of} are unmet.**`,
+    unmet.length > 0
+      ? `⚠️ **${unmet.length}/${inScope} acceptance criteria for ${of} are unmet.**`
+      : unverifiable > 0
+        ? `❓ **${inScope - unverifiable}/${inScope} acceptance criteria for ${of} are implemented; ${unverifiable} could not be verified from the code.**`
+        : `✅ **All ${inScope} acceptance criteria for ${of} are implemented.**`,
   );
   if (scoped.length > 0) {
     lines.push(

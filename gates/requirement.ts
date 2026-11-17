@@ -9,7 +9,7 @@ import { anchorFinding } from "../anchoring/locate";
 import { extractCriteria, type CriterionRef, isUnmet, unmetCriteria } from "../libs/criteria";
 import { normalizePath, type FileIndex } from "../libs/fileindex";
 import type { LinkedRequirements } from "../libs/host";
-import { parseJsonObject } from "../libs/json";
+import { arrayField, parseJsonObject } from "../libs/json";
 import { buildDiffPayload, type DiffPayload } from "../libs/payload";
 import { log } from "../libs/log";
 import { parseVerdict } from "./skeptic";
@@ -249,10 +249,21 @@ export async function runRequirementGate(
     };
   }
 
-  const resolved = resolveJudgments(
-    Array.isArray(parsed.value.criteria) ? parsed.value.criteria : [],
-    refs,
-  );
+  const judged = arrayField(parsed.value, "criteria");
+  if (!judged) {
+    // Parseable, but not the shape asked for — the verdicts under some other key, or none.
+    // Read as an empty list, every listed criterion came out "not-verifiable": the table an
+    // honest "cannot tell" produces, with no error and exit 0, from a model that never
+    // answered the question. The finder and triage fail closed on this shape; so does this.
+    log("[FAIL] requirement axis response has no criteria array");
+    return {
+      result: { workItems: withSpec, criteria: [], extras: [], error: "response has no criteria array" },
+      prompt,
+      raw: res.text,
+    };
+  }
+
+  const resolved = resolveJudgments(judged, refs);
   const criteria = resolved.criteria;
   if (resolved.unknownIds > 0 || resolved.unjudged > 0) {
     log(

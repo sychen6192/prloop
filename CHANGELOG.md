@@ -517,6 +517,14 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
 
 ### Fixed
 
+- **The requirement axis no longer reports more than it knows, in two places.** The summary
+  said "All N acceptance criteria are implemented" whenever none was unmet, counting the ones
+  that could not be verified — including a satisfied verdict demoted because its evidence quote
+  was not found, which is demoted so that it does not count. It now says how many are
+  implemented and how many could not be verified. And an answer that parsed but held no
+  `criteria` array was read as an empty list: every criterion "not verifiable", no error, exit
+  0. It is a failed axis now, as the same shape already is for the finders and for triage, so
+  the run is incomplete and the resume point holds.
 - **A static-analysis workdir that holds none of the changed files is named as the wrong
   checkout.** Every changed file missing from `PRR_WORKDIR` — a clone of another repository,
   or a directory other than its root — was skipped one at a time without a word, and the run
