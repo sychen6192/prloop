@@ -399,6 +399,10 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
   - `runSkeptic` was 170 lines and is 66: verifying one finding (every verifier once, the
     unsure ones once more, then the vote) is `verifyFinding`, and what the run says about the
     outcomes is `logOutcomes`.
+  - `triageAndConvert` was 192 lines and is 42: asking the triage model in batches is
+    `judgeBatches`, and turning a tool finding into one the code axis carries is
+    `toAnchoredFindings`. With that, no function outside `scripts/` and the CLI's `main` is
+    longer than 161 lines; the longest was 528.
 - **`rules/_base.md` is a review baseline: five axes, six structural checks, the 12 smells.**
   It reads a change along the `code-review-and-quality` skill's five axes in priority order —
   correctness, security, performance, architecture, readability — and adds six structural
