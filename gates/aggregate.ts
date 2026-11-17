@@ -1,6 +1,5 @@
 // Aggregation: anchor, dedupe, rank, cap. Zero LLM calls — every decision here is
 // deterministic and auditable, which is what keeps the loop convergent.
-import { createHash } from "node:crypto";
 import {
   MAX_INLINE_COMMENTS,
   MIN_CONSENSUS_SOURCES,
@@ -15,6 +14,7 @@ import { normalizePath, type FileIndex } from "../libs/fileindex";
 import { log } from "../libs/log";
 import { suppressionMarker } from "../libs/suppression";
 import type { Anchor, AnchoredFinding, FileDiff, RawFinding, FinderOutput, AggregateResult } from "../libs/types";
+import { hash12 } from "../libs/hash";
 
 // `f.file` is canonical here: anchorAndDedupe re-keys onto the resolved FileDiff.path
 // (or normalizePath for findings that failed to resolve) before fingerprinting, so the
@@ -27,7 +27,7 @@ import type { Anchor, AnchoredFinding, FileDiff, RawFinding, FinderOutput, Aggre
 export function fingerprint(f: RawFinding): string {
   const normQuote = f.quote.replace(/\s+/g, " ").trim().toLowerCase();
   const normFile = f.file.toLowerCase();
-  return createHash("sha1").update(`${normFile}\u0000${f.category}\u0000${normQuote}`).digest("hex").slice(0, 12);
+  return hash12(`${normFile}\u0000${f.category}\u0000${normQuote}`);
 }
 
 const normQuote = (q: string) => q.replace(/\s+/g, " ").trim();

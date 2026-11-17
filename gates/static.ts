@@ -9,7 +9,6 @@
 // Everything a tool reports is filtered to the PR's changed lines first (reviewdog's
 // diff-filter): a pre-existing warning on an untouched line is not this PR's business, and
 // posting it is the fastest way to get a review bot switched off.
-import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import {
@@ -25,6 +24,7 @@ import type { FileDiff, ToolEvidence } from "../libs/types";
 import { baselineKey, factsAtBase, newAtHead } from "./baseline";
 import { projectDirsFor, runTool, type ToolRun } from "./toolrun";
 import { bucketWorkdirFile, readLinesOrUndefined } from "./workdir";
+import { hash12 } from "../libs/hash";
 
 export interface StaticResult {
   // Authoritative findings, ready to post without a model in the loop.
@@ -58,7 +58,7 @@ export interface StaticResult {
 
 /** A tool finding's identity: the tool, the rule, the file and the line's own text — never the message. */
 export function toolFingerprint(tool: string, ruleId: string, file: string, lineText: string): string {
-  return createHash("sha1").update(`tool ${tool} ${ruleId} ${file} ${lineText.trim()}`).digest("hex").slice(0, 12);
+  return hash12(`tool ${tool} ${ruleId} ${file} ${lineText.trim()}`);
 }
 
 const EMPTY: StaticResult = {

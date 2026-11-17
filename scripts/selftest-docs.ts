@@ -216,6 +216,13 @@ console.log("\nImports point one way");
     (f) => f !== "models/runner.ts" && /(?:from|import\()\s*["'](?:\.\.?\/)+(?:models\/)?(?:openai|opencode)["']/.test(read(f)),
   );
   check("nothing but models/runner.ts imports a model adapter", builders.length === 0, builders.join(", "));
+
+  // Every identity on a live pull request — a fingerprint, a span mark — is the first 12 hex
+  // of a SHA-1. Spelled out in five modules, it was one edit from five different digests.
+  const hashers = [...Object.keys(MAY_IMPORT).flatMap(sourcesOf), "loop.ts", "batch.ts"].filter(
+    (f) => f !== "libs/hash.ts" && /\bcreateHash\s*\(/.test(read(f)),
+  );
+  check("one module cuts the digest every identity is made from", hashers.length === 0, hashers.join(", "));
 }
 
 console.log("\nChecklists state today's rules");

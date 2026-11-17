@@ -404,6 +404,9 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
     `toAnchoredFindings`. With that, every function this round named is split: the longest
     of them was 528 lines and is 161. What is left above that outside `scripts/` and the
     CLI's `main` is `run` in `libs/shell.ts`, at 178.
+  - The digest every identity is cut from — SHA-1, first 12 hex — is `hash12` in
+    `libs/hash.ts`. It was spelled out in five modules; a test keeps it to one. What each
+    identity hashes stays with its owner, because the recipes differ on purpose.
 - **`rules/_base.md` is a review baseline: five axes, six structural checks, the 12 smells.**
   It reads a change along the `code-review-and-quality` skill's five axes in priority order —
   correctness, security, performance, architecture, readability — and adds six structural

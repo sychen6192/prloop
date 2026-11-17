@@ -16,8 +16,8 @@
 //
 // The bytes are a wire format already sitting on live PRs. Order and spacing are fixed:
 // changing them orphans every thread a previous run left behind.
-import { createHash } from "node:crypto";
 import { FINDING_CATEGORIES, type FindingCategory } from "../libs/taxonomy";
+import { hash12 } from "../libs/hash";
 
 /** Identifies authorship. On every comment prloop writes, first thing in the body. */
 export const BOT_MARKER = "<!-- prloop -->";
@@ -69,7 +69,7 @@ export interface SpanMark {
  */
 export function spanMark(lines: readonly string[]): SpanMark {
   const text = lines.map((l) => l.replace(/\s+/g, " ").trim()).join("\n");
-  return { lines: lines.length, hash: createHash("sha1").update(text).digest("hex").slice(0, 12) };
+  return { lines: lines.length, hash: hash12(text) };
 }
 
 /**
