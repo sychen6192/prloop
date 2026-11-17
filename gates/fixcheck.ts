@@ -3,10 +3,9 @@
 // A fix that makes the tool report something new is dropped; its finding is kept.
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { splitLines } from "../libs/text";
 import { normalizePath, type FileIndex } from "../libs/fileindex";
 import { log, logVerbose } from "../libs/log";
-import { commandExists, run } from "../libs/shell";
+import { commandExists } from "../libs/shell";
 import { selectProfiles } from "../profiles";
 import type { ToolFinding, ToolSpec } from "../profiles/types";
 import type { AnchoredFinding } from "../libs/types";
@@ -14,6 +13,7 @@ import { sanitizeToolMessage } from "../prompts/untrusted";
 import { baselineKey, newAtHead } from "./baseline";
 import { execTool, projectDirsFor, workdirPath } from "./toolrun";
 import { classifyWorkdirContent, readLinesOrUndefined } from "./workdir";
+import { errorMessage } from "../libs/errors";
 
 export interface FixCheck {
   finding: AnchoredFinding;
@@ -116,7 +116,7 @@ export async function checkFixes(
         ...(first ? { broke: `${first.t.ruleId || spec.name} at ${first.wp}:${first.t.line}: ${sanitizeToolMessage(first.t.message, 160)}` } : {}),
       });
     } catch (e) {
-      logVerbose(`static: could not check the fix for ${f.file}:${anchor.startLine} with ${spec.name}: ${e instanceof Error ? e.message : String(e)}`);
+      logVerbose(`static: could not check the fix for ${f.file}:${anchor.startLine} with ${spec.name}: ${errorMessage(e)}`);
     }
   }
   if (out.length > 0) {

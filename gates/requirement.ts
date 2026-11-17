@@ -3,7 +3,6 @@
 // Runs before and independently of the code axis. Failures here are non-fatal by design —
 // plenty of PRs legitimately have no linked work item, and a review that refuses to run
 // because Boards hygiene is imperfect gets switched off.
-import { createHash } from "node:crypto";
 import { MAX_EXTRAS, MAX_INLINE_REQ_COMMENTS, REQ_MODEL, SKEPTIC_MODELS } from "../config";
 import { anchorFinding } from "../anchoring/locate";
 import { extractCriteria, type CriterionRef, isUnmet, unmetCriteria } from "../libs/criteria";
@@ -30,6 +29,8 @@ import type {
 import { REQ_VERDICTS } from "../libs/types";
 import { REQUIREMENT_SCHEMA } from "../models/schemas";
 import { REQUIREMENT_SYSTEM, buildRequirementPrompt } from "../prompts/requirement";
+import { hash12 } from "../libs/hash";
+import { errorMessage } from "../libs/errors";
 
 const VALID_VERDICT = new Set<string>(REQ_VERDICTS);
 
@@ -155,7 +156,7 @@ export async function runRequirementGate(
   try {
     linked = await input.requirements();
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
+    const msg = errorMessage(e);
     log(`[WARN] Failed to fetch work items: ${msg}`);
     return { result: { workItems: [], criteria: [], extras: [], error: msg } };
   }
@@ -552,13 +553,10 @@ export function toRequirementFindings(
       ...f,
       file,
       sources: ["requirement"],
-      fingerprint: createHash("sha1")
-        // Hashes the RESOLVED path, like the code-axis fingerprint (aggregate.ts): the
-        // model's path spelling must not change the identity of the same finding between
-        // runs.
-        .update(`req ${file.toLowerCase()} ${f.quote.replace(/\s+/g, " ").trim()}`)
-        .digest("hex")
-        .slice(0, 12),
+      // Hashes the RESOLVED path, like the code-axis fingerprint (aggregate.ts): the
+      // model's path spelling must not change the identity of the same finding between
+      // runs.
+      fingerprint: hash12(`req ${file.toLowerCase()} ${f.quote.replace(/\s+/g, " ").trim()}`),
       anchor: res.anchor,
     });
   }

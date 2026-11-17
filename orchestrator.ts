@@ -19,7 +19,7 @@ import {
   isDryRun,
 } from "./config";
 import { describeTier, runTier, type RiskTier } from "./libs/tier";
-import type { ReviewContext } from "./libs/context";
+import { TOO_LARGE, type ReviewContext } from "./libs/context";
 import type { ConventionDoc } from "./libs/conventions";
 import { FileIndex } from "./libs/fileindex";
 import type { ReviewHost } from "./libs/host";
@@ -45,6 +45,7 @@ import { harvestClosedThreads, postedFingerprintsOnPr, publish, type PublishResu
 import type { LeaseHandle } from "./publish/lease";
 import { renderReviewHtml } from "./publish/reviewhtml";
 import { outcomeOf } from "./publish/status";
+import { errorMessage } from "./libs/errors";
 
 export interface ReviewRunOptions {
   /**
@@ -121,7 +122,7 @@ export function coverageGaps(
         : "the model's context window, PRR_CONTEXT_TOKENS";
     out.push(`${omitted.length} files omitted from the finder context (diff over ${ceiling})`);
   }
-  const tooLarge = skipped.filter((s) => s.reason === "too large").length;
+  const tooLarge = skipped.filter((s) => s.reason === TOO_LARGE).length;
   if (tooLarge > 0) out.push(`${tooLarge} files skipped by intake as too large`);
   return out;
 }
@@ -168,7 +169,7 @@ async function skipTerminalPr(
     // Best effort by design: a tick that could not read a merged PR has still correctly done
     // nothing, and turning that into a failure would redden a cron over a list of PRs that
     // are all finished.
-    log(`[WARN] could not read this PR's comments: ${e instanceof Error ? e.message : String(e)}`);
+    log(`[WARN] could not read this PR's comments: ${errorMessage(e)}`);
     return { dismissals: 0, outcomes: 0 };
   });
   const durationSec = Math.round((Date.now() - started) / 1000);
@@ -345,7 +346,7 @@ function startRequirementAxis(review: Review): Promise<RequirementOutput> {
           requirements: () => host.requirements(),
         })
   ).catch((e): RequirementOutput => {
-    const msg = e instanceof Error ? e.message : String(e);
+    const msg = errorMessage(e);
     log(`[FAIL] requirement axis threw: ${msg}`);
     return { result: { workItems: [], criteria: [], extras: [], error: msg } };
   });
@@ -367,7 +368,7 @@ async function readConventions(review: Review): Promise<ConventionDoc[]> {
           ctx.iteration.targetRefCommit,
           ctx.files.map((f) => f.path),
         )).catch((e): ConventionDoc[] => {
-          log(`[WARN] could not fetch repo convention docs: ${e instanceof Error ? e.message : String(e)}`);
+          log(`[WARN] could not fetch repo convention docs: ${errorMessage(e)}`);
           return [];
         })
       : [];
@@ -383,7 +384,7 @@ async function readConventions(review: Review): Promise<ConventionDoc[]> {
  */
 function readPostedFingerprints(host: ReviewHost): Promise<ReadonlySet<string>> {
   return postedFingerprintsOnPr(host).catch((e): ReadonlySet<string> => {
-    log(`[WARN] could not read which findings are already posted, so all of them are verified: ${e instanceof Error ? e.message : String(e)}`);
+    log(`[WARN] could not read which findings are already posted, so all of them are verified: ${errorMessage(e)}`);
     return new Set();
   });
 }
@@ -423,7 +424,7 @@ function runStaticBranch(review: Review): Promise<StaticBranch> {
     try {
       if (WORKTREE_REPO) {
         const prepared = await prepareWorktree(WORKTREE_REPO, ctx.iteration.sourceRefCommit, ref.prId).catch(
-          (e): { error: string } => ({ error: `worktree preparation failed: ${e instanceof Error ? e.message : String(e)}` }),
+          (e): { error: string } => ({ error: `worktree preparation failed: ${errorMessage(e)}` }),
         );
         if (isWorktreeFailure(prepared)) {
           log(`[WARN] static: ${prepared.error}`);
@@ -434,7 +435,7 @@ function runStaticBranch(review: Review): Promise<StaticBranch> {
           const mergeBase = ctx.iteration.commonRefCommit;
           const base = mergeBase
             ? await prepareWorktree(WORKTREE_REPO, mergeBase, ref.prId).catch(
-                (e): { error: string } => ({ error: `${e instanceof Error ? e.message : String(e)}` }),
+                (e): { error: string } => ({ error: `${errorMessage(e)}` }),
               )
             : { error: "the iteration names no merge base" };
           if (isWorktreeFailure(base)) log(`[WARN] static baseline: no worktree at the merge base, so nothing is compared: ${base.error}`);
@@ -456,7 +457,7 @@ function runStaticBranch(review: Review): Promise<StaticBranch> {
     }
   };
   return timed("static", branch()).catch((e): StaticBranch => {
-    stageFailures.push(`static gate (${e instanceof Error ? e.message : String(e)})`);
+    stageFailures.push(`static gate (${errorMessage(e)})`);
     return { result: skippedStatic("crashed") };
   });
 }
@@ -474,7 +475,7 @@ function runFinderFleet(review: Review, conventions: string): Promise<FinderFlee
         conventions,
       }, tier.finders)
   ).catch((e): FinderFleet => {
-    const why = `finder stage (${e instanceof Error ? e.message : String(e)})`;
+    const why = `finder stage (${errorMessage(e)})`;
     stageFailures.push(why);
     // Nothing read the diff, so nothing about this push is known.
     unreviewed.push(why);
@@ -487,7 +488,7 @@ function startTriage(review: Review, staticResult: StaticResult): Promise<Triage
   const { ctx, opts, timed, stageFailures } = review;
   return timed("triage", triageAndConvert(opts.runner, staticResult, ctx.fileIndex)).catch(
     (e): TriageOutput => {
-      stageFailures.push(`triage stage (${e instanceof Error ? e.message : String(e)})`);
+      stageFailures.push(`triage stage (${errorMessage(e)})`);
       return { findings: [], triaged: 0, dropped: 0, excluded: 0 };
     },
   );
@@ -534,7 +535,7 @@ async function verifyCandidates(review: Review, fresh: AnchoredFinding[]): Promi
   return [
     ...(await timed("skeptic", runSkeptic(opts.runner, toVerify, ctx.fileIndex, { lookup, rounds: tier.skepticRounds })).catch(
       (e): SkepticOutcome[] => {
-        const why = `skeptic stage (${e instanceof Error ? e.message : String(e)})`;
+        const why = `skeptic stage (${errorMessage(e)})`;
         stageFailures.push(why);
         // Fails open, so the findings survive — but unverified, which is not the review the
         // run was configured to produce, and a re-run can still produce it.
@@ -602,7 +603,7 @@ async function tellMissedFromPreExisting(review: Review, agg: AggregateResult): 
   const { ctx, wholePr } = review;
   if (ctx.compareTo > 0 && agg.belowBar.some((f) => f.suppressedBy === "pre-existing")) {
     const whole = await wholePr().catch((e) => {
-      log(`[WARN] could not read the whole pull request to tell missed findings from pre-existing ones: ${e instanceof Error ? e.message : String(e)}`);
+      log(`[WARN] could not read the whole pull request to tell missed findings from pre-existing ones: ${errorMessage(e)}`);
       return undefined;
     });
     if (whole) markEarlierPushes(agg.belowBar, new FileIndex(whole.files));
@@ -628,7 +629,7 @@ async function checkSuggestedFixes(
         "fix checks",
         checkFixes(agg.inline.filter((f) => !postedFps.has(f.fingerprint)), ctx.fileIndex, worktreeDir, FIX_CHECKS),
       ).catch((e): Awaited<ReturnType<typeof checkFixes>> => {
-        log(`[WARN] suggested fixes were not checked: ${e instanceof Error ? e.message : String(e)}`);
+        log(`[WARN] suggested fixes were not checked: ${errorMessage(e)}`);
         return [];
       });
       for (const c of checks) {

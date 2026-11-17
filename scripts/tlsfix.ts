@@ -12,6 +12,7 @@ import * as tls from "node:tls";
 import { parsePrUrl } from "../ado/client";
 import { HTTPS_PROXY, HTTP_PROXY, USER_AGENT, bypassesProxy, dispatcherFor, fetch } from "../libs/proxy";
 import { PRLOOP_ROOT } from "../config";
+import { errorMessage } from "../libs/errors";
 
 interface Candidate {
   name: string;
@@ -109,7 +110,7 @@ async function tryCandidate(host: string, port: number, c: Candidate): Promise<s
   try {
     sock = await openSocket(host, port);
   } catch (e) {
-    return `Connection failed: ${e instanceof Error ? e.message : String(e)}`;
+    return `Connection failed: ${errorMessage(e)}`;
   }
   return new Promise<string>((resolve) => {
     const opts: tls.ConnectionOptions = { socket: sock, servername: host, timeout: 20_000 };
@@ -121,7 +122,7 @@ async function tryCandidate(host: string, port: number, c: Candidate): Promise<s
         // append semantics explicitly.
         opts.ca = [...tls.rootCertificates, fs.readFileSync(c.caFile, "utf8")];
       } catch (e) {
-        resolve(`Cannot read certificate file: ${e instanceof Error ? e.message : String(e)}`);
+        resolve(`Cannot read certificate file: ${errorMessage(e)}`);
         return;
       }
     }
@@ -193,7 +194,7 @@ async function chaseAia(host: string, port: number): Promise<string | undefined>
       console.log(`     ✅ Wrote ${target} (intermediate + system CA bundle)`);
       return target;
     } catch (e) {
-      console.log(`     Download failed: ${e instanceof Error ? e.message : String(e)}`);
+      console.log(`     Download failed: ${errorMessage(e)}`);
     }
   }
   return undefined;
@@ -285,6 +286,6 @@ async function main() {
 }
 
 main().catch((e) => {
-  console.error(`FATAL: ${e instanceof Error ? e.message : String(e)}`);
+  console.error(`FATAL: ${errorMessage(e)}`);
   process.exit(1);
 });

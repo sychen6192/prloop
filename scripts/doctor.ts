@@ -36,6 +36,7 @@ import { PROFILES } from "../profiles";
 import { createRunner } from "../models/runner";
 import { FINDINGS_SCHEMA } from "../models/schemas";
 import { parseJsonObject } from "../libs/json";
+import { errorMessage } from "../libs/errors";
 
 let warnings = 0;
 let errors = 0;
@@ -202,7 +203,7 @@ async function main() {
         const pr = await adoGet<{ title?: string; status?: string }>(prBase(ref));
         ok("Read PR", `"${pr.title ?? ""}" status ${pr.status ?? "?"}`);
       } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
+        const msg = errorMessage(e);
         const hint = /api-version|Unsupported|not supported/i.test(msg)
           ? `this server does not support api-version ${ADO_API_VERSION}. On-prem: Server 2019→5.0, 2020→6.0, 2022→7.0. Set PRR_ADO_API_VERSION`
           : /certificate|TLS|DNS|timeout|refused/i.test(msg)
@@ -211,7 +212,7 @@ async function main() {
         bad(`Failed to read PR: ${msg}`, hint);
       }
     } catch (e) {
-      bad(`URL parse failed: ${e instanceof Error ? e.message : String(e)}`, "expected .../{org}/{project}/_git/{repo}/pullrequest/{id}");
+      bad(`URL parse failed: ${errorMessage(e)}`, "expected .../{org}/{project}/_git/{repo}/pullrequest/{id}");
     }
   } else {
     console.log("\nPR connection test");
@@ -301,6 +302,6 @@ async function main() {
 }
 
 main().catch((e) => {
-  console.error(`FATAL: ${e instanceof Error ? e.message : String(e)}`);
+  console.error(`FATAL: ${errorMessage(e)}`);
   process.exit(1);
 });

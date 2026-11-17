@@ -4,6 +4,7 @@ import { parseJsonObject } from "../libs/json";
 import { log } from "../libs/log";
 import type { Severity } from "../libs/taxonomy";
 import type { OutputFormat, ToolFinding, ToolSpec } from "./types";
+import { errorMessage } from "../libs/errors";
 
 function rel(p: string, workdir: string): string {
   const norm = p.replace(/\\/g, "/");
@@ -340,7 +341,7 @@ export function parseToolOutput(raw: string, spec: ToolSpec, workdir: string): T
     // whole tool from the review and nothing anywhere says so.
     log(
       `[WARN] ${spec.name}: could not parse ${spec.format} output, dropping its findings ` +
-        `(${e instanceof Error ? e.message : String(e)})`,
+        `(${errorMessage(e)})`,
     );
     return [];
   }

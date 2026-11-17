@@ -3,7 +3,6 @@
 import { parseJsonObject } from "../../libs/json";
 import { loadRules, renderRules, selectRules } from "../../libs/rules";
 import { renderConventions } from "../../libs/conventions";
-import { fingerprint } from "../../gates/aggregate";
 import { bypassesProxy, redactProxy } from "../../libs/proxy";
 import { redactSecrets, secretValues } from "../../libs/redact";
 import { log } from "../../libs/log";
@@ -32,7 +31,6 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
-import { run } from "../../libs/shell";
 import { check, eq, section } from "./harness";
 import { mkFile } from "./fixtures";
 

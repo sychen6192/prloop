@@ -8,7 +8,6 @@
 //
 // Hashes rather than copies: the prompts and rules are already in every run's prompt files,
 // and what a report needs is only whether two runs used the same ones.
-import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import {
@@ -24,6 +23,7 @@ import {
 import { loadRules } from "./rules";
 import { run } from "./shell";
 import { PRLOOP_VERSION } from "./artifacts";
+import { hash12 } from "./hash";
 
 export interface RunStamp {
   version: string;
@@ -34,8 +34,6 @@ export interface RunStamp {
   /** 12-hex content hashes; equal hashes mean the same prompts, rules, fleet and settings. */
   hashes: { prompts: string; rules: string; models: string; config: string };
 }
-
-const hash12 = (text: string) => createHash("sha1").update(text).digest("hex").slice(0, 12);
 
 // The benchmark judge's prompt scores reviews and shapes none. Hashing it would split two
 // identical reviews into two groups whenever the judge was reworded; a judged score records

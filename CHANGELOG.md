@@ -384,6 +384,43 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
     commented, the ones with no line, what the change broke elsewhere and the run notes are
     each a function that returns its lines, as the requirement section and the thread status
     already were.
+  - The compiler refuses an unused import or local (`noUnusedLocals`). The splits above left
+    eight imports behind in six modules, which nothing reported; the selftest modules had
+    carried 37 since they were split out of one file.
+  - `runStaticGate` was 316 lines and is 114. Sorting a changed file into analysable, stale,
+    unreadable or absent, running one profile's tools, the two wrong-checkout verdicts (now a
+    pure function), the merge-base comparison and the checkout warnings are each a function;
+    the twelve accumulators it juggled are one tally of what the working directory held.
+  - `publish` was 266 lines and is 161: what it does about the threads already there
+    (`settleThreads`), posting the findings (`postFindings`), deciding the resume point
+    (`decideResumePoint`) and writing the summary (`writeSummary`) are functions that return
+    their part of the result. The dry run, the failed thread read and the lost lease stay in
+    `publish`, where each returns early.
+  - `runSkeptic` was 170 lines and is 66: verifying one finding (every verifier once, the
+    unsure ones once more, then the vote) is `verifyFinding`, and what the run says about the
+    outcomes is `logOutcomes`.
+  - `triageAndConvert` was 192 lines and is 42: asking the triage model in batches is
+    `judgeBatches`, and turning a tool finding into one the code axis carries is
+    `toAnchoredFindings`. With that, every function this round named is split: the longest
+    of them was 528 lines and is 161. What is left above that outside `scripts/` and the
+    CLI's `main` is `run` in `libs/shell.ts`, at 178.
+  - The digest every identity is cut from — SHA-1, first 12 hex — is `hash12` in
+    `libs/hash.ts`. It was spelled out in five modules; a test keeps it to one. What each
+    identity hashes stays with its owner, because the recipes differ on purpose.
+  - Three smaller things have one copy each: `errorMessage` (`libs/errors.ts`) for what a
+    caught value says, written out at sixty catch sites; one ranking comparator for candidates
+    and survivors in `gates/aggregate.ts`; one `escapeRegExp` in `libs/text.ts`. Five comments
+    that described state or code which has since moved now describe what is there — the
+    `batch.ts` header still listed token totals as per-process state.
+  - A repository's directory under `runs/` is built in one place (`repoDir` in
+    `libs/artifacts.ts`); the dismissal and outcome stores each built it again. Their reader
+    and their "what is new" filter are shared too (`libs/jsonl.ts`) — the two copies had
+    already drifted once, which was defect D4.
+  - What a provider does with a changed path before it reads it — review it as code, read it
+    as text for the requirement axis, or skip it and say why — is `classifyChange` in
+    `libs/context.ts`, called by both intakes. Each decided it in its own loop. The skip
+    reason the orchestrator counts as a coverage gap is the constant `TOO_LARGE`, not three
+    spellings of the same words.
 - **`rules/_base.md` is a review baseline: five axes, six structural checks, the 12 smells.**
   It reads a change along the `code-review-and-quality` skill's five axes in priority order —
   correctness, security, performance, architecture, readability — and adds six structural

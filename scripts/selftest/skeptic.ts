@@ -1,7 +1,7 @@
 // Verification: three answers, votes in which only the right answer counts, rounds, model
 // families, and the deliberate asymmetries — the skeptic only lowers, and fails open.
 import { FileIndex } from "../../libs/fileindex";
-import { finalize, fingerprint } from "../../gates/aggregate";
+import { finalize } from "../../gates/aggregate";
 import { attachLogSink, detachLogSink } from "../../libs/log";
 import {
   applyVerdicts,
@@ -13,7 +13,6 @@ import {
 } from "../../gates/skeptic";
 import { renderFindingComment } from "../../publish/format";
 import type { AnchoredFinding, ChatRequest, SkepticOutcome, Verdict } from "../../libs/types";
-import { load } from "../../libs/tls";
 import {
   FINDINGS_SCHEMA,
   REQ_DISPUTE_SCHEMA,

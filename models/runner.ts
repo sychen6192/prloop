@@ -12,7 +12,7 @@ import { recordCall } from "../libs/artifacts";
 import { Semaphore } from "../libs/limit";
 import { logVerbose } from "../libs/log";
 import { redactSecrets } from "../libs/redact";
-import type { ChatResponse, ModelRunner, ModelErrorKind, TokenTotals } from "../libs/types";
+import type { ChatResponse, ModelRunner, TokenTotals } from "../libs/types";
 import { OpenAICompatRunner } from "./openai";
 
 /**

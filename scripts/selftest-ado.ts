@@ -15,6 +15,7 @@
 import "./selftest/hermetic"; // first: config.ts reads .env as it loads (see the module)
 import { fakeAdo, type FakeAdoState } from "./fakes/ado";
 import { capture, check, eq, report, section } from "./selftest/harness";
+import { errorMessage } from "../libs/errors";
 
 const ado = await fakeAdo();
 try {
@@ -287,7 +288,7 @@ try {
     try {
       parseScopeUrl("https://dev.azure.com/", "");
     } catch (e) {
-      noProject = e instanceof Error ? e.message : String(e);
+      noProject = errorMessage(e);
     }
     check("a URL with no project is refused, not guessed", noProject.includes("No project"), noProject);
 

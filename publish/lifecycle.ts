@@ -9,6 +9,7 @@ import { type ReviewHost, type Thread } from "../libs/host";
 import { log, logVerbose } from "../libs/log";
 import type { ToolEvidence } from "../libs/types";
 import { likesOf } from "./harvest";
+import { errorMessage } from "../libs/errors";
 
 export interface StaleThread {
   threadId: number;
@@ -158,7 +159,7 @@ export async function resolveStaleThreads(host: ReviewHost, stale: StaleThread[]
       closed.push(s);
       logVerbose(`  Closed thread ${s.threadId} (${s.file}:${s.line}): ${s.reason}`);
     } catch (e) {
-      logVerbose(`  Could not close thread ${s.threadId}: ${e instanceof Error ? e.message : String(e)}`);
+      logVerbose(`  Could not close thread ${s.threadId}: ${errorMessage(e)}`);
     }
   }
   if (closed.length > 0) log(`Auto-closed ${closed.length} comments whose code has changed`);

@@ -5,19 +5,16 @@
 import { splitLines } from "../../libs/text";
 import { FileIndex, normalizePath } from "../../libs/fileindex";
 import { buildHunks, diffLines, renderUnifiedDiff } from "../../libs/diff";
-import { log } from "../../libs/log";
 import { projectDirsFor, rekeyToolFindings } from "../../gates/toolrun";
 import { matchesReviewedContent } from "../../gates/workdir";
 import { findStaleThreads } from "../../publish/lifecycle";
 import type { FileDiff } from "../../libs/types";
 import { SEEDED_FILES, EXPECTED_ANCHORS } from "../../fixtures/seeded-pr";
 import { buildTriagePrompt } from "../../prompts/triage";
-import { load } from "../../libs/tls";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { run } from "../../libs/shell";
-import { check, eq, section, skip } from "./harness";
+import { check, eq, section } from "./harness";
 import { anchorFinding, mkFile, mkFinding } from "./fixtures";
 
 // --- blob line splitting ---
@@ -53,7 +50,7 @@ section("diff and hunk line numbers");
 {
   const left: string[] = [];
   const right = ["a", "b"];
-  const { hunks, changedRightLines, changedLeftLines } = buildHunks(left, right, diffLines(left, right));
+  const { hunks, changedRightLines } = buildHunks(left, right, diffLines(left, right));
   eq("new file: both lines changed", [...changedRightLines], [1, 2]);
   check("new file has a hunk", hunks.length === 1);
 }
@@ -65,7 +62,7 @@ section("diff and hunk line numbers");
 {
   const left = ["b", "c"];
   const right = ["a", "b", "c"];
-  const { hunks, changedRightLines, changedLeftLines } = buildHunks(left, right, diffLines(left, right));
+  const { hunks, changedRightLines } = buildHunks(left, right, diffLines(left, right));
   eq("insert at top: rightStart=1", hunks[0]?.rightStart, 1);
   eq("insert at top: leftStart=1", hunks[0]?.leftStart, 1);
   eq("insert at top: changed line = 1", [...changedRightLines], [1]);
@@ -78,7 +75,7 @@ section("diff and hunk line numbers");
   bigRight[9] = "CHANGED10();";
   bigRight.splice(100, 0, "INSERTED();");
   bigRight[180] = "CHANGED181();";
-  const { hunks, changedRightLines, changedLeftLines } = buildHunks(bigLeft, bigRight, diffLines(bigLeft, bigRight));
+  const { hunks, changedRightLines } = buildHunks(bigLeft, bigRight, diffLines(bigLeft, bigRight));
   eq("three scattered edits -> 3 hunks", hunks.length, 3);
   eq("changed line numbers correct", [...changedRightLines].sort((a, b) => a - b), [10, 101, 181]);
   // The strongest assertion available: a hunk's declared span must match the real file.

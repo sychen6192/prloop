@@ -9,15 +9,16 @@
 // The reader's `cat=([a-z-]+)` was the dangerous half: nothing tied that character class to
 // FINDING_CATEGORIES, so a category outside it would have parsed as "no category", which
 // postedPositions turns into `axis: undefined` — read downstream as "blocks both axes",
-// the requirement-thread-swallows-a-code-finding leak publish.ts:57-62 exists to prevent.
+// the requirement-thread-swallows-a-code-finding leak publish.ts's coveredByThread exists to
+// prevent.
 // Silent, and invisible to the regression net, because the fixtures were built with the
 // writer. So the reader now derives from the category list instead of guessing at its
 // shape, and the selftest asserts against literal bytes rather than against the writer.
 //
 // The bytes are a wire format already sitting on live PRs. Order and spacing are fixed:
 // changing them orphans every thread a previous run left behind.
-import { createHash } from "node:crypto";
 import { FINDING_CATEGORIES, type FindingCategory } from "../libs/taxonomy";
+import { hash12 } from "../libs/hash";
 
 /** Identifies authorship. On every comment prloop writes, first thing in the body. */
 export const BOT_MARKER = "<!-- prloop -->";
@@ -69,7 +70,7 @@ export interface SpanMark {
  */
 export function spanMark(lines: readonly string[]): SpanMark {
   const text = lines.map((l) => l.replace(/\s+/g, " ").trim()).join("\n");
-  return { lines: lines.length, hash: createHash("sha1").update(text).digest("hex").slice(0, 12) };
+  return { lines: lines.length, hash: hash12(text) };
 }
 
 /**

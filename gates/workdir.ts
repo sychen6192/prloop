@@ -5,7 +5,6 @@
 // whether a file in the working directory is the content the diff was computed from before
 // they trust anything a tool says about it — one answer, in one place.
 import * as fs from "node:fs";
-import * as path from "node:path";
 import { splitLines } from "../libs/text";
 
 /**

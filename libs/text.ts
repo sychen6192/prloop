@@ -17,3 +17,8 @@ export function splitLines(buf: Buffer): string[] {
   if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
   return lines;
 }
+
+/** `s` as a literal inside a RegExp: every character the syntax gives a meaning to, escaped. */
+export function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}

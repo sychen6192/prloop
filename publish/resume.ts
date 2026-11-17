@@ -7,6 +7,7 @@
 import { readMarkers } from "./markers";
 import { isSelfIdentity, type ReviewHost, type Thread } from "../libs/host";
 import { log, logVerbose } from "../libs/log";
+import { errorMessage } from "../libs/errors";
 
 /**
  * The iteration recorded by our last run, read back from the sticky summary.
@@ -60,7 +61,7 @@ export async function resolveLastReviewedIteration(host: ReviewHost): Promise<nu
     const [threads, selfId] = await Promise.all([host.threads(), host.selfId()]);
     return lastReviewedIteration(threads, selfId);
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
+    const msg = errorMessage(e);
     logVerbose(`Could not read last reviewed iteration: ${msg}`);
     throw new Error(
       `--since auto could not read the pull request's comments, so the resume point is unknown: ${msg}`,

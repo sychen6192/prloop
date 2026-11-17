@@ -17,9 +17,9 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { RUNS_DIR } from "../config";
-import { logVerbose } from "./log";
 import type { PrRef } from "./types";
-import { mkdirPrivate } from "./artifacts";
+import { mkdirPrivate, repoDir } from "./artifacts";
+import { loadFirstPerFingerprint, notYetStored } from "./jsonl";
 
 export interface StoredOutcome {
   fingerprint: string;
@@ -43,10 +43,8 @@ export interface StoredOutcome {
   recordedAt: string;
 }
 
-const safe = (s: string) => s.replace(/[^A-Za-z0-9._-]/g, "_");
-
 export function outcomesPath(ref: PrRef, root: string = RUNS_DIR): string {
-  return path.join(root, safe(ref.org), safe(ref.project), safe(ref.repoId), "outcomes.jsonl");
+  return path.join(repoDir(ref, root), "outcomes.jsonl");
 }
 
 /**
@@ -60,29 +58,7 @@ export function outcomesPath(ref: PrRef, root: string = RUNS_DIR): string {
  * snapshot before it closes anything, so what it closes is still `active` in what it reads.
  */
 export function loadOutcomes(ref: PrRef, root: string = RUNS_DIR): StoredOutcome[] {
-  let raw: string;
-  try {
-    raw = fs.readFileSync(outcomesPath(ref, root), "utf8");
-  } catch {
-    return [];
-  }
-  const out: StoredOutcome[] = [];
-  const seen = new Set<string>();
-  for (const line of raw.split("\n")) {
-    const s = line.trim();
-    if (!s) continue;
-    try {
-      const v = JSON.parse(s) as StoredOutcome;
-      // A corrupt line loses one record, never the store.
-      if (typeof v?.fingerprint !== "string" || !v.fingerprint) continue;
-      if (seen.has(v.fingerprint)) continue;
-      seen.add(v.fingerprint);
-      out.push(v);
-    } catch {
-      logVerbose(`outcomes: skipping corrupt line in ${outcomesPath(ref, root)}`);
-    }
-  }
-  return out;
+  return loadFirstPerFingerprint<StoredOutcome>(outcomesPath(ref, root), "outcomes");
 }
 
 /**
@@ -96,13 +72,7 @@ export function recordOutcomes(
   root: string = RUNS_DIR,
 ): number {
   if (records.length === 0) return 0;
-  const known = new Set(loadOutcomes(ref, root).map((o) => o.fingerprint));
-  const fresh: typeof records = [];
-  for (const r of records) {
-    if (!r.fingerprint || known.has(r.fingerprint)) continue;
-    known.add(r.fingerprint);
-    fresh.push(r);
-  }
+  const fresh = notYetStored(records, loadOutcomes(ref, root));
   if (fresh.length === 0) return 0;
 
   const p = outcomesPath(ref, root);

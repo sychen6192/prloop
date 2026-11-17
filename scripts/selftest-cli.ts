@@ -34,6 +34,7 @@ import { parseArgs } from "../libs/cli";
 import { exitCodeFor } from "../orchestrator";
 import type { AnchoredFinding, CriterionCheck, ReqVerdict, RequirementResult, AggregateResult } from "../libs/types";
 import { check, eq, report, section } from "./selftest/harness";
+import { errorMessage } from "../libs/errors";
 
 const URL_ARG = "https://dev.azure.com/contoso/Shop/_git/shop-api/pullrequest/4821";
 
@@ -189,7 +190,7 @@ section("--batch: review a list of pull requests and keep the exit codes");
     try {
       readBatchList(file);
     } catch (e) {
-      err = e instanceof Error ? e.message : String(e);
+      err = errorMessage(e);
     }
     check("a bad line stops the batch before anything is reviewed", err.includes("nothing was reviewed") && err.includes("line 2"), err);
     fs.writeFileSync(file, "# only comments\n");
@@ -197,7 +198,7 @@ section("--batch: review a list of pull requests and keep the exit codes");
     try {
       readBatchList(file);
     } catch (e) {
-      empty = e instanceof Error ? e.message : String(e);
+      empty = errorMessage(e);
     }
     check("...and so does a file with no pull requests in it", empty.includes("lists no pull requests"), empty);
     fs.writeFileSync(file, `${URL_ARG}\n`);
@@ -282,7 +283,7 @@ section("--active, per-repository settings and parallel batches: the unattended 
       parseRepoOverrides(json, known);
       return "";
     } catch (e) {
-      return e instanceof Error ? e.message : String(e);
+      return errorMessage(e);
     }
   };
   check("a misspelled setting is refused before anything runs", refused('{"a": {"PRR_FINDER_MODEL": "x"}}').includes("PRR_FINDER_MODEL is not a prloop setting"));

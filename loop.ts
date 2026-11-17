@@ -42,6 +42,7 @@ import { NO_TOKENS, createRunner, tokensOf } from "./models/runner";
 import { cleanupAllWorktrees } from "./git/worktree";
 import { onInterrupt } from "./libs/shell";
 import { exitCodeFor, runReview } from "./orchestrator";
+import { errorMessage } from "./libs/errors";
 
 const USAGE = `Usage: prloop <PR URL> [options]
        npm run prloop -- <PR URL> [options]     (any OS, including Windows)
@@ -69,7 +70,7 @@ function readFileOrDie(file: string): string {
   try {
     return fs.readFileSync(file, "utf8");
   } catch (e) {
-    die(`could not read ${file}: ${e instanceof Error ? e.message : String(e)}`);
+    die(`could not read ${file}: ${errorMessage(e)}`);
   }
 }
 
@@ -355,9 +356,9 @@ main().catch(async (e) => {
 
   if (POST_STATUS && fatalHost && !isDryRun()) {
     try {
-      await fatalHost.postStatus("error", `Review crashed: ${String(e instanceof Error ? e.message : e)}`);
+      await fatalHost.postStatus("error", `Review crashed: ${errorMessage(e)}`);
     } catch (inner) {
-      log(`[WARN] could not report the crash as a PR status: ${inner instanceof Error ? inner.message : String(inner)}`);
+      log(`[WARN] could not report the crash as a PR status: ${errorMessage(inner)}`);
     }
   }
 
@@ -378,7 +379,7 @@ main().catch(async (e) => {
         buildResultSummary({
           stamp: await runStamp().catch(() => undefined),
           exitCode: 1,
-          fatal: e instanceof Error ? e.message : String(e),
+          fatal: errorMessage(e),
           identity: runIdentity(),
           incomplete: [],
           counts: { raw: 0, anchored: 0, survived: 0, inline: 0, degraded: 0 },
@@ -388,7 +389,7 @@ main().catch(async (e) => {
       );
       log(`artifacts: ${run.dir}`);
     } catch (inner) {
-      log(`[WARN] could not record the failure: ${inner instanceof Error ? inner.message : String(inner)}`);
+      log(`[WARN] could not record the failure: ${errorMessage(inner)}`);
     }
   }
   die(msg);

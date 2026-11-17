@@ -5,6 +5,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Severity } from "./libs/taxonomy";
+import { errorMessage } from "./libs/errors";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -350,7 +351,7 @@ function orExit<T>(name: string, parse: () => T): T {
   try {
     return parse();
   } catch (e) {
-    console.error(`FATAL: ${name} ${e instanceof Error ? e.message : String(e)}`);
+    console.error(`FATAL: ${name} ${errorMessage(e)}`);
     process.exit(1);
   }
 }

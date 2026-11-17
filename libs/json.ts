@@ -1,3 +1,4 @@
+import { errorMessage } from "./errors";
 // Fail-closed JSON extraction from model output.
 // Weak models wrap JSON in prose or fences even under a schema constraint; we recover what
 // we safely can and reject the rest rather than letting malformed findings through.
@@ -194,6 +195,6 @@ function tryParse<T>(s: string): ParseResult<T> {
   try {
     return { ok: true, value: JSON.parse(s) as T };
   } catch (e) {
-    return { ok: false, error: `JSON.parse failed: ${e instanceof Error ? e.message : String(e)}` };
+    return { ok: false, error: `JSON.parse failed: ${errorMessage(e)}` };
   }
 }

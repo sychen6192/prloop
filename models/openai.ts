@@ -32,6 +32,7 @@ interface OpenAIChoice {
   message?: { content?: string | null; reasoning?: string | null; reasoning_content?: string | null };
   finish_reason?: string;
 }
+
 /**
  * "TypeError: fetch failed" is undici hiding the real error in `cause` (often two levels
  * deep). Surfacing the code chain is the difference between a diagnosable log line and a

@@ -13,6 +13,7 @@
 import * as fs from "node:fs";
 import * as tls from "node:tls";
 import { CA_CERTS } from "../config";
+import { errorMessage } from "./errors";
 
 const PEM_BLOCK = /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g;
 
@@ -52,7 +53,7 @@ export function load(
     try {
       text = fs.readFileSync(path, "utf8");
     } catch (e) {
-      sources.push({ path, from, certs: 0, error: e instanceof Error ? e.message : String(e) });
+      sources.push({ path, from, certs: 0, error: errorMessage(e) });
       continue;
     }
     const blocks = text.match(PEM_BLOCK) ?? [];

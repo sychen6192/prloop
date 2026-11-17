@@ -1,6 +1,5 @@
 // Aggregation: anchor, dedupe, rank, cap. Zero LLM calls — every decision here is
 // deterministic and auditable, which is what keeps the loop convergent.
-import { createHash } from "node:crypto";
 import {
   MAX_INLINE_COMMENTS,
   MIN_CONSENSUS_SOURCES,
@@ -15,6 +14,7 @@ import { normalizePath, type FileIndex } from "../libs/fileindex";
 import { log } from "../libs/log";
 import { suppressionMarker } from "../libs/suppression";
 import type { Anchor, AnchoredFinding, FileDiff, RawFinding, FinderOutput, AggregateResult } from "../libs/types";
+import { hash12 } from "../libs/hash";
 
 // `f.file` is canonical here: anchorAndDedupe re-keys onto the resolved FileDiff.path
 // (or normalizePath for findings that failed to resolve) before fingerprinting, so the
@@ -27,7 +27,7 @@ import type { Anchor, AnchoredFinding, FileDiff, RawFinding, FinderOutput, Aggre
 export function fingerprint(f: RawFinding): string {
   const normQuote = f.quote.replace(/\s+/g, " ").trim().toLowerCase();
   const normFile = f.file.toLowerCase();
-  return createHash("sha1").update(`${normFile}\u0000${f.category}\u0000${normQuote}`).digest("hex").slice(0, 12);
+  return hash12(`${normFile}\u0000${f.category}\u0000${normQuote}`);
 }
 
 const normQuote = (q: string) => q.replace(/\s+/g, " ").trim();
@@ -257,12 +257,7 @@ export function anchorAndDedupe(outputs: FinderOutput[], index: FileIndex): Anch
   }
 
   // Rank: severity, then how many models independently found it, then confidence.
-  merged.sort((a, b) => {
-    const s = severityRank(a.severity) - severityRank(b.severity);
-    if (s !== 0) return s;
-    if (a.sources.length !== b.sources.length) return b.sources.length - a.sources.length;
-    return b.confidence - a.confidence;
-  });
+  merged.sort(byRank);
 
   if (excluded > 0) {
     log(`anchoring: ${excluded} findings dropped, category excluded by config (${[...excludedCats].join(", ")})`);
@@ -347,6 +342,14 @@ function laneOf(f: AnchoredFinding): "silenced" | "pre-existing" | undefined {
   return undefined;
 }
 
+/** Worst first: severity, then how many models independently found it, then confidence. */
+function byRank(a: AnchoredFinding, b: AnchoredFinding): number {
+  const s = severityRank(a.severity) - severityRank(b.severity);
+  if (s !== 0) return s;
+  if (a.sources.length !== b.sources.length) return b.sources.length - a.sources.length;
+  return b.confidence - a.confidence;
+}
+
 /** The code axis of a run that reviewed nothing: no findings, every count zero. */
 export function emptyAggregate(): AggregateResult {
   return {
@@ -411,12 +414,7 @@ export function finalize(
   // have downgraded severities after it ran, and tool findings are appended at the tail
   // regardless of severity — without this, a critical tsc fact can be capped out by ten
   // mediums that outranked it only by arrival order.
-  survivors = [...survivors].sort((a, b) => {
-    const s = severityRank(a.severity) - severityRank(b.severity);
-    if (s !== 0) return s;
-    if (a.sources.length !== b.sources.length) return b.sources.length - a.sources.length;
-    return b.confidence - a.confidence;
-  });
+  survivors = [...survivors].sort(byRank);
 
   const corroborated: AnchoredFinding[] = [];
   const uncorroborated: AnchoredFinding[] = [];

@@ -5,14 +5,14 @@
 // needing ADO credentials. It reuses libs/diff.ts wholesale, so what it validates is the
 // same code that runs in production, not a parallel implementation.
 import { FileIndex } from "../libs/fileindex";
-import { UNKNOWN_FILE_TYPE, detectLanguage, fileKind, isNoiseFile } from "../libs/lang";
 import { buildHunks, diffLines } from "../libs/diff";
 import { splitLines } from "../libs/text";
 import { log, logVerbose } from "../libs/log";
 import { run } from "../libs/shell";
 import type { ChangeType, FileDiff, PrInfo, PrRef } from "../libs/types";
-import type { ReviewContext, SkippedFile } from "../libs/context";
+import { TOO_LARGE, classifyChange, type ReviewContext, type SkippedFile } from "../libs/context";
 import { gatherConventions, type ConventionDoc } from "../libs/conventions";
+import { detectLanguage } from "../libs/lang";
 
 async function git(repo: string, args: string[]): Promise<string> {
   const res = await run("git", ["-C", repo, ...args], 120_000);
@@ -41,7 +41,7 @@ async function showFile(
   if (res.timedOut) return { failure: "git show timed out" };
   // The output cap. Same wording as ado/blobs.ts uses, because the same thing happened and
   // orchestrator.ts recognises this exact string.
-  if (/produced more than \d+ characters/.test(res.stderr)) return { failure: "too large" };
+  if (/produced more than \d+ characters/.test(res.stderr)) return { failure: TOO_LARGE };
   // git's own words for "not at this ref", which is not a failure at all.
   if (/does not exist in|exists on disk, but not in|unknown revision or path/.test(res.stderr)) {
     return { lines: [] };
@@ -131,19 +131,12 @@ export async function buildLocalReviewContext(opts: LocalIntakeOptions): Promise
 
   for (const e of entries) {
     const changeType = mapStatus(e.status);
-    if (isNoiseFile(e.path)) {
-      skipped.push({ path: e.path, reason: "generated/lock/vendor" });
+    const what = classifyChange(e.path, changeType === "delete", opts.text === true);
+    if ("skip" in what) {
+      skipped.push({ path: e.path, reason: what.skip });
       continue;
     }
-    if (changeType === "delete") {
-      skipped.push({ path: e.path, reason: "deleted" });
-      continue;
-    }
-    const kind = fileKind(e.path);
-    if (kind === "unknown" || (kind === "text" && !opts.text)) {
-      skipped.push({ path: e.path, reason: kind === "text" ? `not code (${detectLanguage(e.path)})` : UNKNOWN_FILE_TYPE });
-      continue;
-    }
+    const kind = what.read;
 
     // A rename reads its left side from the OLD path; at the base ref the new one does not
     // exist yet, and reading it there produced an empty left side — a rename diffed as a
@@ -156,7 +149,7 @@ export async function buildLocalReviewContext(opts: LocalIntakeOptions): Promise
     if (failure !== undefined) {
       // A text file too large to read is no coverage gap, so it must not carry the reason
       // orchestrator.ts counts as one — the same distinction ado/intake.ts draws.
-      skipped.push({ path: e.path, reason: kind === "text" && failure === "too large" ? "too large (not code)" : failure });
+      skipped.push({ path: e.path, reason: kind === "text" && failure === TOO_LARGE ? "too large (not code)" : failure });
       continue;
     }
     const rightLines = (right as { lines: string[] }).lines;

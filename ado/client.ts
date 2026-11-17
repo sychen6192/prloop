@@ -7,6 +7,7 @@ import { redactSecrets } from "../libs/redact";
 import type { PrRef } from "../libs/types";
 import { AUTH_SCOPE_HINT, authHeader } from "./auth";
 import { USER_AGENT, dispatcherFor, fetch } from "../libs/proxy";
+import { errorMessage } from "../libs/errors";
 
 export class AdoError extends Error {
   constructor(
@@ -289,7 +290,7 @@ async function request(url: string, opts: RequestOpts = {}): Promise<Buffer> {
  * them spent a release pointing at the wrong environment variable.
  */
 export function diagnose(e: unknown): string {
-  const msg = e instanceof Error ? e.message : String(e);
+  const msg = errorMessage(e);
   const code = (e as { cause?: { code?: string } })?.cause?.code ?? (e as { code?: string })?.code ?? "";
   const all = `${msg} ${code}`;
 

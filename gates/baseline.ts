@@ -4,7 +4,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { normalizePath } from "../libs/fileindex";
-import { commandExists, run } from "../libs/shell";
+import { commandExists } from "../libs/shell";
 import { filesForProfile } from "../profiles";
 import type { Profile, ToolSpec } from "../profiles/types";
 import type { FileDiff } from "../libs/types";
