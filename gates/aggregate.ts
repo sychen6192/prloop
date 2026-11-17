@@ -347,6 +347,32 @@ function laneOf(f: AnchoredFinding): "silenced" | "pre-existing" | undefined {
   return undefined;
 }
 
+/** The anchored candidates, split by what is already known about each one. */
+export interface CandidateParts {
+  // Never seen before: what the verifier is asked about.
+  fresh: AnchoredFinding[];
+  // A human dismissed it, on this pull request or an earlier one. No verification budget is
+  // spent re-litigating a closed decision, and finalize suppresses it — in the summary, where
+  // it stays visible.
+  knownDismissed: AnchoredFinding[];
+  // An earlier run posted it, and verified it then. publish() will not post it again, so
+  // another verdict would change nothing but the bill.
+  knownPosted: AnchoredFinding[];
+}
+
+/** By fingerprint. A dismissal outranks a posting: a finding that is both is a dismissed one. */
+export function partitionCandidates(
+  merged: readonly AnchoredFinding[],
+  dismissed: ReadonlySet<string>,
+  posted: ReadonlySet<string>,
+): CandidateParts {
+  return {
+    fresh: merged.filter((f) => !dismissed.has(f.fingerprint) && !posted.has(f.fingerprint)),
+    knownDismissed: merged.filter((f) => dismissed.has(f.fingerprint)),
+    knownPosted: merged.filter((f) => !dismissed.has(f.fingerprint) && posted.has(f.fingerprint)),
+  };
+}
+
 /**
  * Phase 2: decide what actually gets published.
  *
@@ -472,4 +498,36 @@ export function finalize(
       dismissed: previouslyDismissed.length,
     },
   };
+}
+
+/**
+ * Everything after the verdicts, for a live run and for a replay of one. gates/replay.ts used
+ * to wire these same pieces together a second time, kept in step with the orchestrator by hand
+ * and by one end-to-end assertion.
+ *
+ * The findings already known re-enter here, so finalize can route them into the summary with
+ * their reason: a suppressed finding stays visible, it never vanishes. Tool findings join after
+ * triage. They carry real line numbers, so they skipped anchoring, and a deterministic tool
+ * counts as its own corroboration.
+ */
+export function finalizeCodeAxis(input: {
+  candidates: AnchoredCandidates;
+  parts: CandidateParts;
+  /** What the verdicts left of `parts.fresh` (gates/skeptic.ts applyVerdicts). */
+  survivors: AnchoredFinding[];
+  /** How many findings the verifiers refuted. */
+  refuted: number;
+  tools: AnchoredFinding[];
+  dismissed: Set<string>;
+  posted: ReadonlySet<string>;
+  minSeverity: Severity;
+}): AggregateResult {
+  return finalize(
+    input.candidates,
+    mergeToolFindings([...input.survivors, ...input.parts.knownDismissed, ...input.parts.knownPosted], input.tools),
+    input.dismissed,
+    input.refuted,
+    input.minSeverity,
+    input.posted,
+  );
 }

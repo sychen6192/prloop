@@ -8,11 +8,11 @@
 // its inputs back.
 //
 // Opt-in (PRR_SAVE_REPLAY): it keeps the reviewed source on disk in one more file.
-import { anchorAndDedupe, finalize, mergeToolFindings } from "../gates/aggregate";
-import { applyVerdicts } from "../gates/skeptic";
-import { FileIndex } from "./fileindex";
-import type { AnchoredFinding, FileDiff, RawFinding, AggregateResult, FinderOutput, SkepticOutcome, Verdict } from "./types";
-import { runTier } from "./tier";
+import { FileIndex } from "../libs/fileindex";
+import { runTier } from "../libs/tier";
+import type { AggregateResult, AnchoredFinding, FileDiff, FinderOutput, RawFinding, SkepticOutcome, Verdict } from "../libs/types";
+import { anchorAndDedupe, finalizeCodeAxis, partitionCandidates } from "./aggregate";
+import { applyVerdicts } from "./skeptic";
 
 export const REPLAY_VERSION = 1;
 
@@ -89,23 +89,22 @@ export function replay(bundle: ReplayBundle): ReplayResult {
   const posted = new Set(bundle.posted ?? []);
   const saved = new Map(bundle.verdicts.map((v) => [v.fingerprint, v]));
   let unverified = 0;
-  const fresh = candidates.merged.filter((f) => !dismissed.has(f.fingerprint) && !posted.has(f.fingerprint));
-  const outcomes: SkepticOutcome[] = fresh.map((finding) => {
+  const parts = partitionCandidates(candidates.merged, dismissed, posted);
+  const outcomes: SkepticOutcome[] = parts.fresh.map((finding) => {
     const v = saved.get(finding.fingerprint);
     if (!v) unverified++;
     return { finding, verdicts: v?.verdicts ?? [], killed: v?.killed ?? false };
   });
-  const survivors = applyVerdicts(outcomes);
-  const knownDismissed = candidates.merged.filter((f) => dismissed.has(f.fingerprint));
-  const knownPosted = candidates.merged.filter((f) => !dismissed.has(f.fingerprint) && posted.has(f.fingerprint));
-  const agg = finalize(
+  const agg = finalizeCodeAxis({
     candidates,
-    mergeToolFindings([...survivors, ...knownDismissed, ...knownPosted], bundle.tools),
+    parts,
+    survivors: applyVerdicts(outcomes),
+    refuted: outcomes.filter((o) => o.killed).length,
+    tools: bundle.tools,
     dismissed,
-    outcomes.filter((o) => o.killed).length,
-    // The bar a live run over these files would use now, risk tier included.
-    runTier(files).minSeverity,
     posted,
-  );
+    // The bar a live run over these files would use now, risk tier included.
+    minSeverity: runTier(files).minSeverity,
+  });
   return { agg, unverified };
 }

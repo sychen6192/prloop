@@ -145,7 +145,7 @@ console.log("\nImports point one way");
   // What breaks the table today, as "file -> area". Round 3 (docs/design/2026-11-17-refactor-plan.md)
   // empties this list; it is compared for equality, so an entry that stops being true has to
   // be deleted and a new one cannot be added without saying so here.
-  const KNOWN_EXCEPTIONS = ["libs/batch.ts -> ado", "libs/replay.ts -> gates"];
+  const KNOWN_EXCEPTIONS = ["libs/batch.ts -> ado"];
 
   const sourcesOf = (area: string): string[] =>
     area.endsWith(".ts")

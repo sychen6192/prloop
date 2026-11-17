@@ -24,7 +24,7 @@ import type { ConventionDoc } from "./libs/conventions";
 import { FileIndex } from "./libs/fileindex";
 import type { ReviewHost } from "./libs/host";
 import { renderConventions } from "./libs/rules";
-import { anchorAndDedupe, finalize, markEarlierPushes, mergeToolFindings } from "./gates/aggregate";
+import { anchorAndDedupe, finalizeCodeAxis, markEarlierPushes, partitionCandidates } from "./gates/aggregate";
 import { runFinders } from "./gates/finder";
 import { checkClaims, contradictionOutcome } from "./gates/claims";
 import { runRequirementGate, toRequirementFindings } from "./gates/requirement";
@@ -34,7 +34,7 @@ import { isWorktreeFailure, prepareWorktree, type PreparedWorktree } from "./git
 import { createRunDir, createSkipDir } from "./libs/artifacts";
 import { configSnapshot } from "./libs/configreport";
 import { runStamp } from "./libs/stamp";
-import { toReplayBundle } from "./libs/replay";
+import { toReplayBundle } from "./gates/replay";
 import { tokensOf } from "./models/runner";
 import { dismissedCategoryHints, loadDismissals } from "./libs/learnings";
 import { banner, log } from "./libs/log";
@@ -479,10 +479,8 @@ export async function runReview(opts: ReviewRunOptions): Promise<ReviewRunResult
   // And findings an earlier run already posted, which it verified then: publish() will not
   // post them again, so another verdict would change nothing but the bill.
   const postedFps = await postedRead;
-  const freshCandidates = candidates.merged.filter((f) => !dismissedFps.has(f.fingerprint) && !postedFps.has(f.fingerprint));
-  const knownDismissed = candidates.merged.filter((f) => dismissedFps.has(f.fingerprint));
-  const knownPosted = candidates.merged.filter((f) => !dismissedFps.has(f.fingerprint) && postedFps.has(f.fingerprint));
-  if (knownPosted.length > 0) log(`skeptic: ${knownPosted.length} finding(s) already on the pull request, not verified again`);
+  const parts = partitionCandidates(candidates.merged, dismissedFps, postedFps);
+  if (parts.knownPosted.length > 0) log(`skeptic: ${parts.knownPosted.length} finding(s) already on the pull request, not verified again`);
 
   // Adversarial verification. The finder ran in coverage mode and is expected to
   // over-report; this is the stage that does the killing. A skeptic stage that throws must
@@ -496,9 +494,9 @@ export async function runReview(opts: ReviewRunOptions): Promise<ReviewRunResult
   // Claims a search can settle are settled first (gates/claims.ts): a finding the code
   // contradicts never costs a verifier call, and its refutation carries the line that proves
   // it. A checker that throws settles nothing — every finding goes on to the skeptic.
-  const contradictions = await timed("claims", checkClaims(freshCandidates, ctx.fileIndex, lookup)).catch(() => []);
+  const contradictions = await timed("claims", checkClaims(parts.fresh, ctx.fileIndex, lookup)).catch(() => []);
   const settled = new Set(contradictions.map((c) => c.finding));
-  const toVerify = freshCandidates.filter((f) => !settled.has(f));
+  const toVerify = parts.fresh.filter((f) => !settled.has(f));
   const outcomes = [
     ...(await timed("skeptic", runSkeptic(opts.runner, toVerify, ctx.fileIndex, { lookup, rounds: tier.skepticRounds })).catch(
       (e): SkepticOutcome[] => {
@@ -551,16 +549,16 @@ export async function runReview(opts: ReviewRunOptions): Promise<ReviewRunResult
   if (toolOut.raw !== undefined) run.save("triage-raw.txt", toolOut.raw);
   run.saveJson("static-findings.json", { ...toolOut, raw: undefined });
 
-  // knownDismissed re-enters here so finalize can route it into the summary with its
-  // suppression reason — a suppressed finding must stay visible, never vanish.
-  const agg = finalize(
+  const agg = finalizeCodeAxis({
     candidates,
-    mergeToolFindings([...survivors, ...knownDismissed, ...knownPosted], toolOut.findings),
-    dismissedFps,
-    outcomes.filter((o) => o.killed).length,
-    tier.minSeverity,
-    postedFps,
-  );
+    parts,
+    survivors,
+    refuted: outcomes.filter((o) => o.killed).length,
+    tools: toolOut.findings,
+    dismissed: dismissedFps,
+    posted: postedFps,
+    minSeverity: tier.minSeverity,
+  });
   // On an incremental run, "lines this push did not touch" are two different things: code an
   // earlier push of this PR wrote — reviewed then, so a finding there now is one that review
   // missed — and code from before the PR. The whole PR's diff tells them apart; a read that

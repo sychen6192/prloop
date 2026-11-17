@@ -506,7 +506,7 @@ try {
     const prDir = path.join(runsDir, "contoso", "Shop", "shop-api", "pr-4821");
     const runs = fs.existsSync(prDir) ? fs.readdirSync(prDir).filter((d) => d.startsWith("iter-")) : [];
     eq("one run directory per push", runs.map((d) => d.split("-").slice(0, 2).join("-")).sort(), ["iter-1", "iter-2"]);
-    const { replay } = await import("../libs/replay");
+    const { replay } = await import("../gates/replay");
     for (const d of runs.sort()) {
       const files = fs.readdirSync(path.join(prDir, d));
       const iter = d.split("-").slice(0, 2).join("-");

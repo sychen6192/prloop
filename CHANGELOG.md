@@ -354,6 +354,9 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
     in a gate, and the reason `publish/` imported `gates/` at run time. The exit code and the
     branch-policy status get their inputs from one function, `outcomeOf` in
     `publish/status.ts`, where each used to count them for itself.
+  - A live run and a replay of one share the code after the verdicts: `partitionCandidates`
+    and `finalizeCodeAxis` in `gates/aggregate.ts`. `replay` re-implemented both, kept in step
+    with the orchestrator by hand. It is `gates/replay.ts` now; it always imported the gates.
 - **`rules/_base.md` is a review baseline: five axes, six structural checks, the 12 smells.**
   It reads a change along the `code-review-and-quality` skill's five axes in priority order —
   correctness, security, performance, architecture, readability — and adds six structural

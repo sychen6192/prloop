@@ -10,7 +10,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
-import { replay, type ReplayBundle } from "../libs/replay";
+import { replay, type ReplayBundle } from "../gates/replay";
 
 interface Summary {
   inline: string[];
