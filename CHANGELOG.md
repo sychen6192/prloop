@@ -371,6 +371,9 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
     transport, with its dialects, its stream assembly and its failure taxonomy, is
     `models/openai.ts`, beside `models/opencode.ts`; a test fails if anything but the runner
     imports either adapter.
+  - `publish/lifecycle.ts` did three jobs and keeps one, stale threads. Where a re-run resumes
+    is `publish/resume.ts`; the dismissals, outcomes and tally read back from a PR's threads
+    are `publish/harvest.ts`.
 - **`rules/_base.md` is a review baseline: five axes, six structural checks, the 12 smells.**
   It reads a change along the `code-review-and-quality` skill's five axes in priority order —
   correctness, security, performance, architecture, readability — and adds six structural

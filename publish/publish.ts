@@ -8,11 +8,13 @@ import { outcomeOf } from "./status";
 import { recordDismissals } from "../libs/learnings";
 import { recordOutcomes } from "../libs/outcomes";
 import { log } from "../libs/log";
-import { collectDismissals, collectFinalOutcomes, collectOutcomes, findStaleThreads, locateSpan, resolveStaleThreads, tallyThreads, watermarkFor } from "./lifecycle";
+import { findStaleThreads, locateSpan, resolveStaleThreads } from "./lifecycle";
 import { iterationMarker, readMarkers, spanMark, type SpanMark } from "./markers";
 import { leaseTakenOver, type LeaseHandle } from "./lease";
 import type { AnchoredFinding, ToolEvidence } from "../libs/types";
-import type { DismissalRecord, OutcomeRecord, StaleThread, ThreadTally, WatermarkDecision } from "./lifecycle";
+import type { StaleThread } from "./lifecycle";
+import { collectDismissals, collectFinalOutcomes, collectOutcomes, tallyThreads, type DismissalRecord, type OutcomeRecord, type ThreadTally } from "./harvest";
+import { watermarkFor, type WatermarkDecision } from "./resume";
 import { renderFindingComment, renderSummary, type SummaryInput } from "./format";
 
 export interface PublishResult {
@@ -293,7 +295,7 @@ export async function publish(
 
   // Asked once, alongside the thread list it qualifies: which comments on this PR prloop
   // actually wrote. Everything below still trusts the markers alone; only the two readers
-  // whose forging is unrecoverable consult this (publish/lifecycle.ts).
+  // whose forging is unrecoverable consult this (publish/resume.ts, publish/harvest.ts).
   //
   // Guarded, and the degrade is to write NOTHING. Every dedupe prloop has runs off this list
   // — the fingerprints already said, the lines already commented on, which comment is the

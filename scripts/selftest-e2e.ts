@@ -342,7 +342,7 @@ try {
   const { adoHost } = await import("../ado/host");
   const { runReview, exitCodeFor } = await import("../orchestrator");
   const { createRunner } = await import("../models/runner");
-  const { resolveLastReviewedIteration } = await import("../publish/lifecycle");
+  const { resolveLastReviewedIteration } = await import("../publish/resume");
   const { BOT_MARKER, SUMMARY_MARKER, readMarkers } = await import("../publish/markers");
 
   const ref = parsePrUrl("https://dev.azure.com/contoso/Shop/_git/shop-api/pullrequest/4821");

@@ -344,7 +344,7 @@ export async function runReview(opts: ReviewRunOptions): Promise<ReviewRunResult
   // incomplete so the run exits 3 instead of pretending the stage passed.
   const stageFailures: string[] = [];
   // Kept apart from stageFailures on purpose. Only a stage that PRODUCES the review can
-  // hold the `--since auto` resume point (publish/lifecycle.ts watermarkFor), and reading
+  // hold the `--since auto` resume point (publish/resume.ts watermarkFor), and reading
   // that set back out of stageFailures by matching its strings would quietly enrol the next
   // stage somebody adds to it — including the linters, whose crash is explicitly not a
   // missing review.

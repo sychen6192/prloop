@@ -29,7 +29,7 @@ export interface StoredDismissal {
   // Parsed from the comment's category marker; absent on comments posted by older versions.
   category?: string;
   resolvedAs: string;
-  /** What the reviewer said when they closed it, if anything (publish/lifecycle.ts). */
+  /** What the reviewer said when they closed it, if anything (publish/harvest.ts). */
   reason?: string;
   prId: number;
   recordedAt: string;

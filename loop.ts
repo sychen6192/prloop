@@ -28,7 +28,7 @@ import { parsePrUrl } from "./ado/client";
 import { adoHost } from "./ado/host";
 import { unmetCriteria } from "./libs/criteria";
 import { claimRunLease, releaseRunLease, runId, type LeaseHandle } from "./publish/lease";
-import { resolveLastReviewedIteration } from "./publish/lifecycle";
+import { resolveLastReviewedIteration } from "./publish/resume";
 import { buildResultSummary, createFatalRunDir, createSkipDir, currentRunDir, openRunDir, runsDirWarning } from "./libs/artifacts";
 import { BATCH_CHILD_ENV, batchExitCode, forwardedArgs, parseRepoOverrides, readBatchList, renderBatchReport, runBatch } from "./batch";
 import { discoverActivePrs, parseScopeUrl } from "./ado/discover";

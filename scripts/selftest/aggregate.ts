@@ -4,7 +4,7 @@ import { FileIndex } from "../../libs/fileindex";
 import { finalize, findingsAgree, fingerprint, mergeToolFindings } from "../../gates/aggregate";
 import { log } from "../../libs/log";
 import { renderFindingComment } from "../../publish/format";
-import { collectDismissals } from "../../publish/lifecycle";
+import { collectDismissals } from "../../publish/harvest";
 import {
   dismissedCategoryHints,
   dismissedFingerprints,

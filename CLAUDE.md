@@ -75,7 +75,7 @@ and closes its server in a `finally`.
 | `models/` | the runner every call goes through, its two adapters (OpenAI-compatible HTTP, opencode CLI) + JSON schemas |
 | `prompts/` | every prompt, one file per stage |
 | `rules/` | reviewer rules as markdown with `applyTo` globs |
-| `publish/` | comment rendering, the hidden marker protocol, dedup (fingerprint + position), lifecycle |
+| `publish/` | comment rendering, the hidden marker protocol, dedup (fingerprint + position), and the three things read back from a PR's threads: the resume point, stale threads, what people did with the comments |
 | `libs/` | diff, payload budgeting, rules loading, proxy/TLS, CLI grammar, types, and the ReviewContext and ReviewHost contracts (SSOT) |
 | `examples/` | Azure Pipelines YAML to start from: build validation, and a scheduled sweep with `--active` |
 | `scripts/` | selftests (+ `fakes/`, and `selftest/`: one module per area plus the shared harness), doctor/probe/tlsfix diagnostics, local-review, evaluate/calibrate/replay/bench |

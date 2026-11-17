@@ -10,7 +10,7 @@
 //
 // A lock file cannot address it. libs/learnings.ts already states the constraint this tool
 // works under — a laptop and a cron box do not share RUNS_DIR — and that is precisely the
-// pair that collides. So the lease is state on the PR, the same rule publish/lifecycle.ts
+// pair that collides. So the lease is state on the PR, the same rule publish/resume.ts
 // follows for the resume point: a timestamped marker inside prloop's own sticky summary.
 //
 // What this IS NOT: a mutex. Azure DevOps offers no compare-and-swap on a comment body, so
