@@ -12,8 +12,8 @@ import { log } from "../libs/log";
 import { collectDismissals, collectFinalOutcomes, collectOutcomes, findStaleThreads, locateSpan, resolveStaleThreads, tallyThreads, watermarkFor } from "./lifecycle";
 import { iterationMarker, readMarkers, spanMark, type SpanMark } from "./markers";
 import { leaseTakenOver, type LeaseHandle } from "./lease";
-import type { AnchoredFinding } from "../libs/types";
-import type { DismissalRecord, OutcomeRecord, StaleThread, ThreadTally, ToolEvidence, WatermarkDecision } from "./lifecycle";
+import type { AnchoredFinding, ToolEvidence } from "../libs/types";
+import type { DismissalRecord, OutcomeRecord, StaleThread, ThreadTally, WatermarkDecision } from "./lifecycle";
 import { renderFindingComment, renderSummary, type SummaryInput } from "./format";
 
 export interface PublishResult {

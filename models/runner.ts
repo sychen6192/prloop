@@ -26,7 +26,7 @@ import { Semaphore } from "../libs/limit";
 import { log, logVerbose } from "../libs/log";
 import { USER_AGENT, dispatcherFor, fetch } from "../libs/proxy";
 import { redactSecrets } from "../libs/redact";
-import type { ChatRequest, ChatResponse, ModelRunner, ModelErrorKind, TokenTotals } from "../libs/types";
+import type { ChatRequest, ChatResponse, ModelRunner, ModelErrorKind, TokenTotals, ModelFailure } from "../libs/types";
 import { inlineSchema } from "./schemas";
 
 interface OpenAIChoice {
@@ -622,12 +622,6 @@ export class OpenAICompatRunner implements ModelRunner {
       completionTokens: usage?.completion_tokens,
     };
   }
-}
-
-/** A failure as the runner reports it: what happened, for people, and its kind, for code. */
-export interface ModelFailure {
-  message: string;
-  kind: ModelErrorKind;
 }
 
 /** Shape checks shared by the buffered and streamed paths. */

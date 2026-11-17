@@ -14,6 +14,7 @@ import { neutralizeLine } from "../prompts/untrusted";
 import type { FileIndex } from "../libs/fileindex";
 import { isSelfIdentity, type ReviewHost, type Thread, type ThreadComment } from "../libs/host";
 import { log, logVerbose } from "../libs/log";
+import type { ToolEvidence } from "../libs/types";
 
 /**
  * The iteration recorded by our last run, read back from the sticky summary.
@@ -225,16 +226,6 @@ function windowsOf(lines: readonly string[], size: number): Map<string, number[]
  * shrunk. A comment from before the marker still gets the position test; nothing better is
  * known about it.
  */
-/**
- * What the static-analysis tools established this run: the files each one analysed after
- * running cleanly, and the fingerprints of everything they reported on them, before any
- * filter. The only grounds on which a tool's comment is closed.
- */
-export interface ToolEvidence {
-  analysed: Readonly<Record<string, readonly string[]>>;
-  reported: readonly string[];
-}
-
 export function findStaleThreads(threads: Thread[], index: FileIndex, tools?: ToolEvidence): StaleThread[] {
   const stale: StaleThread[] = [];
   const reported = new Set(tools?.reported ?? []);

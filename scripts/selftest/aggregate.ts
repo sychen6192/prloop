@@ -14,11 +14,10 @@ import {
 } from "../../libs/learnings";
 import { triageAndConvert } from "../../gates/static";
 import type { ToolFinding } from "../../profiles/types";
-import type { PrRef } from "../../libs/types";
+import type { PrRef, FinderOutput } from "../../libs/types";
 import type { AnchoredFinding, RawFinding } from "../../libs/types";
 import { load } from "../../libs/tls";
 import { anchorAndDedupe } from "../../gates/aggregate";
-import type { FinderOutput } from "../../gates/finder";
 import { calibrate } from "../calibrate";
 import * as fs from "node:fs";
 import * as os from "node:os";

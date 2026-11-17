@@ -14,35 +14,7 @@ import { anchorFinding } from "../anchoring/locate";
 import { normalizePath, type FileIndex } from "../libs/fileindex";
 import { log } from "../libs/log";
 import { suppressionMarker } from "../libs/suppression";
-import type { Anchor, AnchoredFinding, FileDiff, RawFinding } from "../libs/types";
-import type { FinderOutput } from "./finder";
-
-export interface AggregateResult {
-  // Findings that anchored cleanly and passed the severity/cap filters — these get inline threads.
-  inline: AnchoredFinding[];
-  // Anchored but filtered out by severity or the comment cap; listed in the summary.
-  belowBar: AnchoredFinding[];
-  // Could not be anchored. Reported in the summary with the reason, never guessed inline.
-  degraded: AnchoredFinding[];
-  stats: {
-    raw: number;
-    afterDedupe: number;
-    anchored: number;
-    // Findings left after adversarial verification AND tool-finding merges — can exceed
-    // `anchored` when static analysis contributed findings, so `anchored - survived` is
-    // NOT the refutation count; use `refuted`.
-    survived: number;
-    // Findings the skeptic majority refuted (set by the orchestrator, which owns the
-    // skeptic outcomes; 0 when verification didn't run).
-    refuted: number;
-    inline: number;
-    byFailure: Record<string, number>;
-    // Dropped before anchoring because their category is in PRR_EXCLUDE_CATEGORIES.
-    excluded: number;
-    // Suppressed because they match a finding a human previously dismissed.
-    dismissed: number;
-  };
-}
+import type { Anchor, AnchoredFinding, FileDiff, RawFinding, FinderOutput, AggregateResult } from "../libs/types";
 
 // `f.file` is canonical here: anchorAndDedupe re-keys onto the resolved FileDiff.path
 // (or normalizePath for findings that failed to resolve) before fingerprinting, so the

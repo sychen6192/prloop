@@ -32,8 +32,7 @@ import { runsDirWarning } from "../libs/artifacts";
 import { KNOWN_KEYS } from "../config";
 import { parseArgs } from "../libs/cli";
 import { exitCodeFor } from "../orchestrator";
-import type { AnchoredFinding, CriterionCheck, ReqVerdict, RequirementResult } from "../libs/types";
-import type { AggregateResult } from "../gates/aggregate";
+import type { AnchoredFinding, CriterionCheck, ReqVerdict, RequirementResult, AggregateResult } from "../libs/types";
 import { check, eq, report, section } from "./selftest/harness";
 
 const URL_ARG = "https://dev.azure.com/contoso/Shop/_git/shop-api/pullrequest/4821";

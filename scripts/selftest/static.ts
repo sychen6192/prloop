@@ -9,7 +9,6 @@ import {
   sanitizeToolMessage,
   untrustedNotice,
 } from "../../prompts/untrusted";
-import { type Verdict } from "../../gates/skeptic";
 import { baselineKey, checkFixes, environmentFailure, filterToChangedLines, newAtHead, rekeyToolFindings, runStaticGate, toolFingerprint } from "../../gates/static";
 import { buildHunks, diffLines } from "../../libs/diff";
 import { renderSummary } from "../../publish/format";
@@ -17,7 +16,7 @@ import { parseToolOutput } from "../../profiles/parsers";
 import { selectProfiles, filesForProfile, PROFILES } from "../../profiles";
 import { categoryForRule, parseTriageVerdicts, triageAndConvert } from "../../gates/static";
 import type { ToolFinding } from "../../profiles/types";
-import type { AnchoredFinding, FileDiff } from "../../libs/types";
+import type { AnchoredFinding, FileDiff, Verdict } from "../../libs/types";
 import { buildTriagePrompt } from "../../prompts/triage";
 import { killTree, runCleanups, scrubbedEnv } from "../../libs/shell";
 import { spawn as spawnChild } from "node:child_process";

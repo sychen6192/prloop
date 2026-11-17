@@ -10,11 +10,9 @@ import {
   runSkeptic,
   skepticRoster,
   votedSeverity,
-  type SkepticOutcome,
-  type Verdict,
 } from "../../gates/skeptic";
 import { renderFindingComment } from "../../publish/format";
-import type { AnchoredFinding, ChatRequest } from "../../libs/types";
+import type { AnchoredFinding, ChatRequest, SkepticOutcome, Verdict } from "../../libs/types";
 import { load } from "../../libs/tls";
 import {
   FINDINGS_SCHEMA,

@@ -5,7 +5,7 @@ import { detectLanguage, fileKind, isNoiseFile, isReviewable } from "../../libs/
 import { buildDiffPayload, buildDiffPayloads } from "../../libs/payload";
 import { loadRules, renderRules, ruleHeadings, selectRules } from "../../libs/rules";
 import { fingerprint } from "../../gates/aggregate";
-import type { AnchoredFinding, ChatRequest, FileDiff } from "../../libs/types";
+import type { AnchoredFinding, ChatRequest, FileDiff, FinderOutput } from "../../libs/types";
 import {
   BASE_SMELLS,
   checkFinding,
@@ -849,7 +849,7 @@ section("chunked finder output: three requests are still one opinion");
   // consensus warning counts distinct models, and the orchestrator compares its failure
   // count against outputs.length. Three chunks reported as three outputs would have claimed
   // three finders where one was configured.
-  const part = (over: Partial<import("../../gates/finder").FinderOutput> = {}) => ({
+  const part = (over: Partial<FinderOutput> = {}) => ({
     model: "qwen3-coder",
     findings: [],
     rejected: 0,

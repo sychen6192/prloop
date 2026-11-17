@@ -8,11 +8,10 @@
 // its inputs back.
 //
 // Opt-in (PRR_SAVE_REPLAY): it keeps the reviewed source on disk in one more file.
-import { anchorAndDedupe, finalize, mergeToolFindings, type AggregateResult } from "../gates/aggregate";
-import type { FinderOutput } from "../gates/finder";
-import { applyVerdicts, type SkepticOutcome, type Verdict } from "../gates/skeptic";
+import { anchorAndDedupe, finalize, mergeToolFindings } from "../gates/aggregate";
+import { applyVerdicts } from "../gates/skeptic";
 import { FileIndex } from "./fileindex";
-import type { AnchoredFinding, FileDiff, RawFinding } from "./types";
+import type { AnchoredFinding, FileDiff, RawFinding, AggregateResult, FinderOutput, SkepticOutcome, Verdict } from "./types";
 import { runTier } from "./tier";
 
 export const REPLAY_VERSION = 1;

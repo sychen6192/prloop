@@ -186,6 +186,30 @@ export interface RawFinding {
 export const CLAIM_KINDS = ["unused", "undefined", "missing-file", "duplicate"] as const;
 export type ClaimKind = (typeof CLAIM_KINDS)[number];
 
+// One finder's whole answer (gates/finder.ts produces it; aggregation, replay and the run's
+// artifacts read it).
+export interface FinderOutput {
+  model: string;
+  findings: RawFinding[];
+  error?: string;
+  rejected: number;
+  raw: string;
+  // This finder's file-order seed and the exact prompt it received (the orchestrator saves
+  // both): every finder reads the files in its own order, so the shared finder-prompt.md
+  // — finder 0's — cannot explain what finder 2 saw. Absent on outputs built offline.
+  seed?: number;
+  prompt?: string;
+  // What THIS finder was not shown, and which ceiling cut it off. Per finder for the same
+  // reason seed and prompt are: the diff is budgeted against the model's own context window
+  // (PRR_CONTEXT_TOKENS_BY_MODEL) and its own system prompt, so a heterogeneous fleet does
+  // not see the same files. Absent on outputs built offline.
+  omitted?: string[];
+  bound?: "chars" | "tokens";
+  // How many requests this one opinion took (PRR_FINDER_MAX_CHUNKS). Absent, or 1, for the
+  // ordinary case where the whole diff fit in a single call.
+  chunks?: number;
+}
+
 // --- Adversarial verification ---
 
 // A skeptic's answer has three shapes, not two. "I checked it and found no grounds to
@@ -269,6 +293,86 @@ export interface AnchoredFinding extends RawFinding {
   suppressedBy?: "severity" | "cap" | "no-corroboration" | "dismissed" | "pre-existing" | "silenced";
 }
 
+// One verifier's answer to one finding (gates/skeptic.ts), and what the verifiers made of it.
+export interface Verdict {
+  // Three answers, not two: only "refuted" kills, only "holds" clears, and
+  // "insufficient-context" does neither. See SKEPTIC_VERDICTS.
+  verdict: SkepticVerdictKind;
+  reason: string;
+  // The line(s) the refutation rests on, as the model copied them. Kept so a refutation
+  // that killed a real finding can be argued with against the code it cited.
+  evidenceQuote?: string;
+  confidence: number;
+  suggestedSeverity?: Severity;
+  model: string;
+  error?: string;
+  // Set when a "refuted" answer was downgraded to insufficient-context, and why. Saved
+  // into skeptic.json: a verifier that tries to kill findings without evidence is a
+  // configuration problem, and it is invisible if the downgrade leaves no trace.
+  downgraded?: string;
+  // This verifier shares a model family with a configured finder, so it shares its blind
+  // spots. The verdict still counts (fail open), but it is weaker than it looks.
+  sameFamily?: boolean;
+  // What the verifier actually said. Saved into skeptic.json, because a refutation that
+  // killed a real finding — or an "unparseable verdict" — cannot be argued with from a
+  // parsed verdict alone.
+  raw?: string;
+  // This is a second reading: the first answered "insufficient-context" and was asked again
+  // with looked-up code (gates/lookup.ts). The names searched, the files the context came
+  // from, and what the first answer said it was missing.
+  secondLook?: { names: string[]; files: number; first: string };
+}
+
+export interface SkepticOutcome {
+  finding: AnchoredFinding;
+  verdicts: Verdict[];
+  // Majority of answering skeptics refuted it.
+  killed: boolean;
+  // What the skeptics were shown — the audit trail for debugging a wrong refutation.
+  prompt?: string;
+  // The second reading's prompt, when any verifier was asked again with looked-up code.
+  lookupPrompt?: string;
+}
+
+// --- What the code axis hands to publishing ---
+
+export interface AggregateResult {
+  // Findings that anchored cleanly and passed the severity/cap filters — these get inline threads.
+  inline: AnchoredFinding[];
+  // Anchored but filtered out by severity or the comment cap; listed in the summary.
+  belowBar: AnchoredFinding[];
+  // Could not be anchored. Reported in the summary with the reason, never guessed inline.
+  degraded: AnchoredFinding[];
+  stats: {
+    raw: number;
+    afterDedupe: number;
+    anchored: number;
+    // Findings left after adversarial verification AND tool-finding merges — can exceed
+    // `anchored` when static analysis contributed findings, so `anchored - survived` is
+    // NOT the refutation count; use `refuted`.
+    survived: number;
+    // Findings the skeptic majority refuted (set by the orchestrator, which owns the
+    // skeptic outcomes; 0 when verification didn't run).
+    refuted: number;
+    inline: number;
+    byFailure: Record<string, number>;
+    // Dropped before anchoring because their category is in PRR_EXCLUDE_CATEGORIES.
+    excluded: number;
+    // Suppressed because they match a finding a human previously dismissed.
+    dismissed: number;
+  };
+}
+
+/**
+ * What the static-analysis tools established this run: the files each one analysed after
+ * running cleanly, and the fingerprints of everything they reported on them, before any
+ * filter. The only grounds on which a tool's comment is closed.
+ */
+export interface ToolEvidence {
+  analysed: Readonly<Record<string, readonly string[]>>;
+  reported: readonly string[];
+}
+
 // --- Model runner (the interface that keeps the core free of SDK imports) ---
 
 /**
@@ -337,6 +441,12 @@ export type ModelErrorKind =
   | "stalled"
   | "stream-cut"
   | "process";
+
+/** A failure as the runner reports it: what happened, for people, and its kind, for code. */
+export interface ModelFailure {
+  message: string;
+  kind: ModelErrorKind;
+}
 
 /** What a runner's calls cost: one logical call each, every attempt's usage added up. */
 export interface TokenTotals {

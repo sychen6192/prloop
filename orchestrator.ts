@@ -24,7 +24,7 @@ import type { ConventionDoc } from "./libs/conventions";
 import { FileIndex } from "./libs/fileindex";
 import type { ReviewHost } from "./libs/host";
 import { renderConventions } from "./libs/rules";
-import { anchorAndDedupe, finalize, markEarlierPushes, mergeToolFindings, type AggregateResult } from "./gates/aggregate";
+import { anchorAndDedupe, finalize, markEarlierPushes, mergeToolFindings } from "./gates/aggregate";
 import { runFinders } from "./gates/finder";
 import { checkClaims, contradictionOutcome } from "./gates/claims";
 import { runRequirementGate, toRequirementFindings, unmetCriteria } from "./gates/requirement";
@@ -38,7 +38,7 @@ import { toReplayBundle } from "./libs/replay";
 import { tokensOf } from "./models/runner";
 import { dismissedCategoryHints, loadDismissals } from "./libs/learnings";
 import { banner, log } from "./libs/log";
-import type { AnchoredFinding, ModelRunner, RequirementResult } from "./libs/types";
+import type { AnchoredFinding, ModelRunner, RequirementResult, AggregateResult, SkepticOutcome } from "./libs/types";
 import { harvestClosedThreads, postedFingerprintsOnPr, publish, type PublishResult } from "./publish/publish";
 import type { LeaseHandle } from "./publish/lease";
 import { renderReviewHtml } from "./publish/reviewhtml";
@@ -506,7 +506,7 @@ export async function runReview(opts: ReviewRunOptions): Promise<ReviewRunResult
   const toVerify = freshCandidates.filter((f) => !settled.has(f));
   const outcomes = [
     ...(await timed("skeptic", runSkeptic(opts.runner, toVerify, ctx.fileIndex, { lookup, rounds: tier.skepticRounds })).catch(
-      (e): import("./gates/skeptic").SkepticOutcome[] => {
+      (e): SkepticOutcome[] => {
         const why = `skeptic stage (${e instanceof Error ? e.message : String(e)})`;
         stageFailures.push(why);
         // Fails open, so the findings survive — but unverified, which is not the review the

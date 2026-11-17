@@ -12,7 +12,7 @@ import type { LinkedRequirements } from "../libs/host";
 import { parseJsonObject } from "../libs/json";
 import { buildDiffPayload, type DiffPayload } from "../libs/payload";
 import { log } from "../libs/log";
-import { parseVerdict, type Verdict } from "./skeptic";
+import { parseVerdict } from "./skeptic";
 import { REQ_DISPUTE_SCHEMA } from "../models/schemas";
 import { REQ_SKEPTIC_SYSTEM, buildReqDisputePrompt } from "../prompts/skeptic";
 import type {
@@ -25,6 +25,7 @@ import type {
   RawFinding,
   ReqVerdict,
   RequirementResult,
+  Verdict,
 } from "../libs/types";
 import { REQ_VERDICTS } from "../libs/types";
 import { REQUIREMENT_SCHEMA } from "../models/schemas";

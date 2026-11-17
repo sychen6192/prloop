@@ -29,7 +29,7 @@ import { commandExists, run } from "../libs/shell";
 import { filesForProfile, selectProfiles } from "../profiles";
 import { parseToolOutput } from "../profiles/parsers";
 import type { Profile, ToolFinding, ToolSpec } from "../profiles/types";
-import type { AnchoredFinding, FileDiff, ModelRunner } from "../libs/types";
+import type { AnchoredFinding, FileDiff, ModelRunner, ToolEvidence } from "../libs/types";
 import { TRIAGE_SCHEMA } from "../models/schemas";
 import { TRIAGE_SYSTEM, buildTriagePrompt, type TriageItem } from "../prompts/triage";
 import { sanitizeToolMessage } from "../prompts/untrusted";
@@ -55,7 +55,7 @@ export interface StaticResult {
   // changed files each tool analysed after running cleanly, and the fingerprint of every
   // finding it reported on them, on any line — before the changed-line filter, because a
   // comment an earlier push left is usually on a line this push did not touch.
-  evidence?: { analysed: Record<string, string[]>; reported: string[] };
+  evidence?: ToolEvidence;
   // PRR_STATIC_BASELINE: fact-tier findings that are new at the head and NOT on a changed
   // line — in a file the change did not touch, or on an untouched line of one it did. The
   // caller the change broke. Working-directory paths; reported in the summary, never inline.

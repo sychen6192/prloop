@@ -343,6 +343,13 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
 
 ### Changed
 
+- **Round 3: the tree's structure, with no change in what it does.** Every step below left
+  `scripts/equivalence.ts`'s record identical — the same renders and the same 476 requests,
+  byte for byte (`docs/design/2026-11-17-refactor-plan.md`).
+  - The shapes the gates hand on — `AggregateResult`, `FinderOutput`, `Verdict`,
+    `SkepticOutcome`, `ToolEvidence`, `ModelFailure` — are declared in `libs/types.ts`, beside
+    the findings they are made of. `publish/` and `libs/` used to import them from `gates/`,
+    and `models/opencode.ts` imported `ModelFailure` back from the module that imports it.
 - **`rules/_base.md` is a review baseline: five axes, six structural checks, the 12 smells.**
   It reads a change along the `code-review-and-quality` skill's five axes in priority order —
   correctness, security, performance, architecture, readability — and adds six structural

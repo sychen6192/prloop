@@ -4,8 +4,7 @@ import { MAX_INLINE_COMMENTS, MIN_INLINE_SEVERITY, excludedCategories } from "..
 import { defuseHtmlComments, findingMarkers, summaryMarkers, type SpanMark } from "./markers";
 import { UNKNOWN_FILE_TYPE, detectLanguage } from "../libs/lang";
 import { redactSecrets } from "../libs/redact";
-import type { AnchoredFinding, ReqVerdict, RequirementResult } from "../libs/types";
-import type { AggregateResult } from "../gates/aggregate";
+import type { AnchoredFinding, ReqVerdict, RequirementResult, AggregateResult } from "../libs/types";
 import type { CategoryHint } from "../libs/learnings";
 import type { ThreadTally, WatermarkDecision } from "./lifecycle";
 import type { ReviewContext } from "../libs/context";

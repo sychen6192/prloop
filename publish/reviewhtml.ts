@@ -20,9 +20,8 @@
 // the run — and the artifact goes out through RunDir.save, which is what puts it through
 // redactSecrets like every other egress.
 import { detectLanguage } from "../libs/lang";
-import type { AggregateResult } from "../gates/aggregate";
 import type { ReviewContext } from "../libs/context";
-import type { AnchoredFinding, FileDiff, Hunk, ReqVerdict, RequirementResult } from "../libs/types";
+import type { AnchoredFinding, FileDiff, Hunk, ReqVerdict, RequirementResult, AggregateResult } from "../libs/types";
 
 const SEVERITY_ORDER = ["critical", "high", "medium", "low"] as const;
 
