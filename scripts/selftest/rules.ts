@@ -244,6 +244,38 @@ section("repository instructions: every file teams write for their tools, each i
   eq("a file that cannot be read is named", partial.failures.map((f) => f.split(":")[0]), ["/src/api/AGENTS.md"]);
   check("...and the others are still read", partial.docs.some((d) => d.path === "/src/CLAUDE.md"));
 
+  // The reviewer's own file, and Copilot's repository-wide file where Azure Repos keeps it.
+  // Both were unread while their neighbours (CLAUDE.md, .azuredevops/instructions/) were not.
+  const reviewRepo = repoOf({
+    "/REVIEW.md": "Treat an unscoped query as high.",
+    "/.azuredevops/copilot-instructions.md": "Copilot, on Azure Repos.",
+    "/services/billing/REVIEW.md": "Money is never a float.",
+    "/services/billing/__tests__/REVIEW.md": "A fixture, not an instruction.",
+    "/Vendor/lib/REVIEW.md": "Somebody else's rules.",
+    "/Vendor/lib/src/AGENTS.md": "A vendored AGENTS.md is still read, as before.",
+    "/integration-tests/REVIEW.md": "A name that only contains a skipped one.",
+  });
+  const review = await gatherConventions(reviewRepo.reader, [
+    "services/billing/ledger.ts",
+    "services/billing/__tests__/ledger.test.ts",
+    "Vendor/lib/src/index.js",
+    "integration-tests/smoke.ts",
+  ]);
+  const reviewByPath = new Map(review.docs.map((d) => [d.path, d]));
+  eq(
+    "REVIEW.md at the root and beside the code, and Copilot's Azure Repos file",
+    review.docs.map((d) => d.path),
+    ["/REVIEW.md", "/.azuredevops/copilot-instructions.md", "/integration-tests/REVIEW.md", "/services/billing/REVIEW.md", "/Vendor/lib/src/AGENTS.md"],
+  );
+  eq("the root REVIEW.md is repository-wide", reviewByPath.get("/REVIEW.md")?.scope, undefined);
+  eq("a nested REVIEW.md governs the files beneath it", reviewByPath.get("/services/billing/REVIEW.md")?.scope, "files under services/billing/");
+  check("a REVIEW.md inside a tests directory is not an instruction", !reviewByPath.has("/services/billing/__tests__/REVIEW.md"));
+  check("...nor one below a vendored directory, whatever its case", !reviewByPath.has("/Vendor/lib/REVIEW.md"));
+  check("...and it is never fetched", !reviewRepo.calls.includes("read /Vendor/lib/REVIEW.md") && !reviewRepo.calls.includes("read /services/billing/__tests__/REVIEW.md"), reviewRepo.calls.join(" | "));
+  check("a directory whose name only contains a skipped one is read", reviewByPath.has("/integration-tests/REVIEW.md"));
+  check("the skip is REVIEW.md's alone: the other nested files are read as before", reviewByPath.has("/Vendor/lib/src/AGENTS.md"));
+  eq("nothing failed", review.failures, []);
+
   const fm = frontMatter("---\napplyTo: a\nglobs:\n  - x/**\n  - y.ts\n---\nbody");
   eq("front matter reads scalars and lists", [fm.fields["applyTo"], fm.fields["globs"], fm.body], ["a", "x/**,y.ts", "body"]);
   eq("no front matter leaves the text whole", frontMatter("# Title\n---\n").body, "# Title\n---\n");

@@ -662,14 +662,23 @@ The reviewed repository's own convention documents are fetched automatically at 
 iteration's target commit and injected ahead of the rules — that is what makes "conventions
 override the baseline" enforceable rather than aspirational. That is the instructions a team
 already writes for its other tools, each read in its own scope: `CONTRIBUTING.md`,
-`CODING_STANDARDS.md` and their `docs/` variants, `CLAUDE.md`, `AGENTS.md`,
-`.github/copilot-instructions.md` and `.cursorrules` for the whole repository; Copilot's
+`CODING_STANDARDS.md` and their `docs/` variants, `CLAUDE.md`, `AGENTS.md`, `REVIEW.md`,
+`.github/copilot-instructions.md` (or `.azuredevops/copilot-instructions.md`, where Copilot
+code review for Azure Repos keeps it) and `.cursorrules` for the whole repository; Copilot's
 `.github/instructions/*.instructions.md` (and `.azuredevops/instructions/`) where their `applyTo`
 matches a changed file, unless one opts out with `excludeAgent: "code-review"`; Cursor's
-`.cursor/rules/*.mdc` when `alwaysApply` is set or their `globs` match; and an `AGENTS.md` or
-`CLAUDE.md` in any directory above a changed file, for the files beneath it. Each scoped
-document tells the model what it applies to, and where two disagree the narrower one wins. The
-summary's run notes name every document read. Standards that live anywhere else go in
+`.cursor/rules/*.mdc` when `alwaysApply` is set or their `globs` match; and an `AGENTS.md`,
+`CLAUDE.md` or `REVIEW.md` in any directory above a changed file, for the files beneath it. Each
+scoped document tells the model what it applies to, and where two disagree the narrower one wins.
+The summary's run notes name every document read.
+
+`REVIEW.md` is the one to write for prloop itself: instructions for a reviewer and nobody else —
+what to flag here, how severe it is, what to leave alone — where `CLAUDE.md` and `AGENTS.md` are
+written for whoever writes the code. It is read as Claude Code Review reads it, so one file
+serves both tools: at the root, and in a subdirectory for the files beneath it, except inside a
+tests, examples, generated or third-party directory (`__tests__`, `fixtures`, `vendor`,
+`node_modules` and their kin), where a `REVIEW.md` is somebody else's or is test data. An
+`@file` include line is not followed; it stays in the document as text. Standards that live anywhere else go in
 `PRR_RULES_DIR` as rule files with an `applyTo` glob. They are added to the shipped rules,
 not swapped for them — a C# rule pack does not cost you the base smells — and a file named
 like a shipped one (`_base.md`, `java.md`) replaces that one.

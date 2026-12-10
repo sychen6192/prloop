@@ -11,6 +11,23 @@ give: the range below is commit dates from `git log` — first commit 2026-07-29
 
 ### Added
 
+- **`REVIEW.md` is read, and so is Copilot's repository-wide file where Azure Repos keeps it.**
+  Two instruction files were missing from the list while their neighbours were on it.
+  `.azuredevops/copilot-instructions.md` is where Copilot code review for Azure Repos reads its
+  repository-wide instructions, beside the `.github/` path: prloop read the
+  `.azuredevops/instructions/` directory and not the file next to it, so a team that set Copilot
+  up the Azure-native way had only its path-scoped half applied here. `REVIEW.md` is the file
+  written for a reviewer alone — what to flag, how severe, what to skip — which Claude Code
+  Review reads at the root and in subdirectories and Copilot code review reads at the root; it
+  is now read the same way, at the root and in any directory above a changed file for the files
+  beneath it, so one file serves every reviewer a team runs. A `REVIEW.md` in or below a tests,
+  examples, generated or third-party directory (`__tests__`, `fixtures`, `vendor`,
+  `node_modules` and the rest of Claude Code Review's list, any case) is skipped and never
+  fetched: it is somebody else's instructions or test data, and a pull request touching
+  `vendor/lib/` must not be reviewed by the rules that package ships. The skip is `REVIEW.md`'s
+  alone — a nested `AGENTS.md` or `CLAUDE.md` is read as before. Like every other document
+  both are read at the target commit and fenced, and an `@file` include line is not followed.
+  A review now asks for two more root paths.
 - **The import direction is a table, and a test holds the tree to it.** There is no import
   cycle in this tree, and until now only by habit; `scripts/selftest-docs.ts` checked one rule
   (no pipeline module imports `ado/`), one directory level deep. It now gives every source
