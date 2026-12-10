@@ -10,6 +10,16 @@
 // when it always applies or its `globs` match, and a nested `AGENTS.md` to the files beneath
 // it — as the Anthropic review plugin scopes `CLAUDE.md`. A file whose scope matches nothing
 // the change touched is not read into the prompt at all.
+//
+// Two files were still missing from that list, and both are the ones a team on Azure DevOps
+// is most likely to have. `.azuredevops/copilot-instructions.md` is where Copilot code review
+// for Azure Repos reads its repository-wide instructions (beside the `.github/` path): the
+// `.azuredevops/instructions/` directory was read here and the file next to it was not, so a
+// team that set Copilot up the Azure-native way had only its path-scoped half applied.
+// `REVIEW.md` is the one file written for a reviewer and nobody else — what to flag, how
+// severe, what to skip — read by Claude Code Review at the root and in subdirectories, and by
+// Copilot code review at the root. It says exactly what this prompt block is for, and a team
+// that had written one had it ignored.
 import { normalizePath } from "./fileindex";
 import { anyPathMatches as matchesAny, parseGlobList } from "./rules";
 import { errorMessage } from "./errors";
@@ -22,7 +32,9 @@ export const CONVENTION_PATHS = [
   "/docs/CODING_STANDARDS.md",
   "/CLAUDE.md",
   "/AGENTS.md",
+  "/REVIEW.md",
   "/.github/copilot-instructions.md",
+  "/.azuredevops/copilot-instructions.md",
   "/.cursorrules",
 ] as const;
 
@@ -33,7 +45,28 @@ const SCOPED_DIRS = [
   { dir: "/.cursor/rules", suffix: ".mdc", kind: "cursor" },
 ] as const;
 // Read beside the changed files, in every directory above one up to the root.
-const NESTED_NAMES = ["AGENTS.md", "CLAUDE.md"];
+const NESTED_NAMES = ["AGENTS.md", "CLAUDE.md", "REVIEW.md"];
+const REVIEW_NAME = "REVIEW.md";
+// A REVIEW.md in or below one of these directories is not read, at any depth and whatever its
+// case — Claude Code Review's own list. What sits in a vendored package, a fixture or a sample
+// is somebody else's review instructions, or test data shaped like them; a pull request that
+// touches `vendor/lib/` must not be reviewed by the rules `vendor/lib/REVIEW.md` ships with.
+// The root file and a parent directory's still apply to those files.
+const REVIEW_SKIPPED_DIRS = new Set([
+  // tests
+  "test", "tests", "__tests__", "testdata", "fixtures", "__fixtures__", "golden", "corpus", "snapshots", "__snapshots__",
+  // examples
+  "example", "examples", "sample", "samples", "demo", "demos",
+  // generated code
+  "generated",
+  // third-party code
+  "vendor", "third_party", "third-party", "thirdparty", "node_modules", "bower_components", "external", "extern",
+  "deps", "godeps", "pods", "carthage", "site-packages", "contrib",
+]);
+/** Whether a nested REVIEW.md in `dir` is one its own tool would skip (see above). */
+function reviewSkipped(dir: string): boolean {
+  return dir.split("/").some((segment) => REVIEW_SKIPPED_DIRS.has(segment.toLowerCase()));
+}
 // A pull request across a monorepo has many directories; the shallowest cover the most files.
 const MAX_NESTED_DIRS = 30;
 // Every scoped file has to be read to learn its scope, so a directory of hundreds is capped.
@@ -105,11 +138,11 @@ function ancestorDirs(paths: readonly string[]): string[] {
 
 /**
  * Every instruction document that applies to a change touching `changedPaths`: the root
- * documents, the scoped ones whose scope matches a changed file, and the nested `AGENTS.md` /
- * `CLAUDE.md` above one. Ordered from the whole repository to the narrowest scope. A file that
- * cannot be read is named in `failures` and the rest are still gathered; `tried` counts what
- * was asked for. With no changed paths only the root documents are read — nothing else can
- * apply to nothing.
+ * documents, the scoped ones whose scope matches a changed file, and the nested `AGENTS.md`,
+ * `CLAUDE.md` or `REVIEW.md` above one. Ordered from the whole repository to the narrowest
+ * scope. A file that cannot be read is named in `failures` and the rest are still gathered;
+ * `tried` counts what was asked for. With no changed paths only the root documents are read —
+ * nothing else can apply to nothing.
  */
 export async function gatherConventions(
   reader: ConventionReader,
@@ -153,6 +186,7 @@ export async function gatherConventions(
   for (const [i, d] of dirs.entries()) {
     const present = new Set((listings[i] ?? []).map((p) => p.slice(p.lastIndexOf("/") + 1)));
     for (const name of NESTED_NAMES.filter((n) => present.has(n))) {
+      if (name === REVIEW_NAME && reviewSkipped(d)) continue;
       const p = `/${d}/${name}`;
       const text = await attempt(p, () => reader.read(p), undefined);
       if (text?.trim()) nested.push({ path: p, text, scope: `files under ${d}/` });
